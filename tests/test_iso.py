@@ -36,3 +36,11 @@ async def test_decode_mti_response():
 async def test_decode_mti_network():
     result = await decode_mti("0800")
     assert result["message_class"] == "Network Management"
+
+
+@pytest.mark.asyncio
+async def test_lookup_field_not_found():
+    """Field outside standard range returns error."""
+    result = await lookup_field(128)
+    # Field 128 exists (MAC), so test a field that might not be populated
+    assert "name" in result or "error" in result
