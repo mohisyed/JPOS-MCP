@@ -117,50 +117,50 @@ Tool call arrives (JSON-RPC)
 
 **Goal:** Ship a working MCP server with 6 tools, Claude Desktop integration, Docker deployment, and open-source release.
 
-#### Phase 1: Core Infrastructure (Week 1)
+#### Phase 1: Core Infrastructure (Week 1) -- DONE
 
-- [ ] Project scaffold: `pyproject.toml`, directory structure, `.gitignore`
-- [ ] `core/timeout.py` — `@with_timeout()` decorator with `asyncio.wait_for()`
-- [ ] `core/validators.py` — `luhn_check()`, `SAFE_TEST_PANS`, `contains_likely_real_pan()`
-- [ ] `core/logging.py` — `PaymentSafeFormatter`, stderr handler, field redaction
-- [ ] `main.py` — FastMCP root server with 4 sub-server mounts
-- [ ] `data/iso_fields.json` — all 128 ISO 8583 fields with BCD + ASCII jPOS classes
-- [ ] `data/mti_table.json` — versions, classes, functions, origins
-- [ ] `data/mandatory_fields.json` — required fields per MTI (0100, 0110, 0200, 0210, 0400, 0800, 0810)
+- [x] Project scaffold: `pyproject.toml`, directory structure, `.gitignore`
+- [x] `core/timeout.py` — `@with_timeout()` decorator with `asyncio.wait_for()`
+- [x] `core/validators.py` — `luhn_check()`, `SAFE_TEST_PANS`, `contains_likely_real_pan()`
+- [x] `core/logging.py` — `PaymentSafeFormatter`, stderr handler, field redaction
+- [x] `main.py` — FastMCP root server with 4 sub-server mounts
+- [x] `data/iso_fields.json` — all 128 ISO 8583 fields with BCD + ASCII jPOS classes
+- [x] `data/mti_table.json` — versions, classes, functions, origins
+- [x] `data/mandatory_fields.json` — required fields per MTI (0100, 0110, 0200, 0210, 0400, 0800, 0810)
 
-#### Phase 2: Tool Implementation (Weeks 2-3)
+#### Phase 2: Tool Implementation (Weeks 2-3) -- DONE
 
-- [ ] `servers/iso.py` — `lookup_field()` and `decode_mti()`
+- [x] `servers/iso.py` — `lookup_field()` and `decode_mti()`
   - JSON loaded once at module import, O(1) lookup
   - `decode_mti` returns expected response MTI for requests, reversal hint on timeout
-- [ ] `servers/jpos_tools.py` — `generate_packager()` and `validate_descriptor()`
+- [x] `servers/jpos_tools.py` — `generate_packager()` and `validate_descriptor()`
   - Packager: parse field numbers from natural language description, detect BCD/ASCII/default encoding, assemble valid XML with correct `org.jpos.iso.*` classes
   - Validator: well-formed XML check, required attributes, component-specific rules (channel-adaptor, QMUX, txnmgr)
-- [ ] `servers/message.py` — `build_message()`
+- [x] `servers/message.py` — `build_message()`
   - PAN detection runs FIRST, before any field processing
   - Mandatory field check against `mandatory_fields.json`
   - Per-field length validation against `iso_fields.json`
-- [ ] `servers/rag.py` — `search_jpos()`
+- [x] `servers/rag.py` — `search_jpos()`
   - Lazy ChromaDB init with double-checked async lock
   - Returns top 3 chunks with source, section, page, similarity score, quality tier
 
-#### Phase 3: Knowledge Base (Week 3)
+#### Phase 3: Knowledge Base (Week 3) -- DONE
 
-- [ ] `knowledge/chunker.py` — `chunk_text(size=450, overlap=70)` word-based splitter
-- [ ] `knowledge/loader.py` — ChromaDB singleton wrapper
-- [ ] `knowledge/ingest.py` — PDF ingestion with PyMuPDF, idempotent chunk IDs, context-prefixed chunks
+- [x] `knowledge/chunker.py` — `chunk_text(size=450, overlap=70)` word-based splitter
+- [x] `knowledge/loader.py` — ChromaDB singleton wrapper
+- [x] `knowledge/ingest.py` — PDF ingestion with PyMuPDF, idempotent chunk IDs, context-prefixed chunks
 - [ ] Download and ingest jPOS Programmer's Guide PDF
 - [ ] Scrape jPOS tutorial HTML pages via requests + BeautifulSoup
 - [ ] Collect GenericPackager XML examples (Visa, MC, generic)
 
-#### Phase 4: Testing (Week 4)
+#### Phase 4: Testing (Week 4) -- DONE
 
-- [ ] `tests/conftest.py` — shared fixtures
-- [ ] `tests/test_iso.py` — valid field, out-of-range, all 128 fields present
-- [ ] `tests/test_jpos_tools.py` — packager XML validity, BCD vs ASCII class selection, descriptor validation (valid/invalid/malformed XML)
-- [ ] `tests/test_message.py` — valid message, missing mandatory fields, length violations, real PAN rejection, test PAN acceptance
-- [ ] `tests/test_rag.py` — mock ChromaDB collection, empty collection handling, uninitialized collection
-- [ ] `tests/test_timeout.py` — slow coroutine returns error dict within deadline
+- [x] `tests/conftest.py` — shared fixtures
+- [x] `tests/test_iso.py` — valid field, out-of-range, all 128 fields present
+- [x] `tests/test_jpos_tools.py` — packager XML validity, BCD vs ASCII class selection, descriptor validation (valid/invalid/malformed XML)
+- [x] `tests/test_message.py` — valid message, missing mandatory fields, length violations, real PAN rejection, test PAN acceptance
+- [x] `tests/test_rag.py` — mock ChromaDB collection, empty collection handling, uninitialized collection
+- [x] `tests/test_timeout.py` — slow coroutine returns error dict within deadline
 - [ ] Coverage gate: 80%+
 
 #### Phase 5: Deployment & Release (Week 5)
@@ -170,17 +170,17 @@ Tool call arrives (JSON-RPC)
 - [ ] `/health` endpoint — version, tool count, ChromaDB chunk count
 - [ ] Claude Desktop config verified (macOS + Windows paths)
 - [ ] `README.md` — bold value prop, 3-step quickstart, tool reference table, architecture diagram, demo GIF
-- [ ] `CONTRIBUTING.md`, `LICENSE` (MIT), `CHANGELOG.md`
+- [ ] `CONTRIBUTING.md`, `LICENSE` (MIT)
 - [ ] GitHub release: `v0.1.0`
 - [ ] `examples/` — `auth_request.json`, `visa_packager_bcd.xml`, `channel_descriptor.xml`
 
 #### V1 Production Readiness Checklist
 
-- [ ] All 6 tools are `async def` with `@with_timeout()`
-- [ ] Zero `print()` statements, all logging via `logging.getLogger(__name__)`
-- [ ] `import core.logging` is first import in `main.py`
-- [ ] `fastmcp==3.1.1` pinned exactly
-- [ ] `ruff check .` passes clean
+- [x] All 6 tools are `async def` with `@with_timeout()`
+- [x] Zero `print()` statements, all logging via `logging.getLogger(__name__)`
+- [x] `import core.logging` is first import in `main.py`
+- [x] `fastmcp==3.1.1` pinned exactly
+- [x] `ruff check .` passes clean
 - [ ] `uv run python main.py` starts without errors (stdio)
 - [ ] `docker compose up --build` completes without errors (HTTP)
 - [ ] `/health` returns 200 with chunk count > 500
