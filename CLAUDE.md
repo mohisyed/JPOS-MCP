@@ -80,11 +80,23 @@ Tools in `servers/iso.py`, `servers/jpos_tools.py`, and `servers/message.py` rea
 ## Testing Conventions
 
 - pytest with `asyncio_mode = "auto"` (configured in `pyproject.toml`)
-- Target 80%+ coverage
+- Current coverage: **91%** (target 80%+)
 - RAG tests use mock collections (no ChromaDB dependency in CI)
 - Every tool needs tests for: valid input, invalid type, out-of-range values
 - Timeout guardrail tests verify slow coroutines return error dicts
 - PAN detection tests verify real Luhn-valid PANs are rejected and test PANs are accepted
+
+### Test files
+
+| File | Covers |
+|------|--------|
+| `tests/test_iso.py` | `lookup_field`, `decode_mti` — valid/invalid fields, request/response/network MTIs |
+| `tests/test_jpos_tools.py` | `generate_packager` (BCD/ASCII/default), `validate_descriptor` (QMUX, channel-adaptor, txnmgr, malformed XML) |
+| `tests/test_message.py` | `build_message` — valid messages, missing MTI/mandatory fields, length violations, PAN rejection, nonstandard fields |
+| `tests/test_rag.py` | `search_jpos` — no collection, empty collection, populated results with mock |
+| `tests/test_timeout.py` | `@with_timeout` — timeout fires, fast passes, exceptions caught |
+| `tests/test_validators.py` | `luhn_check`, `contains_likely_real_pan` — valid/invalid/short/long, test PAN whitelist, separators |
+| `tests/test_logging.py` | `PaymentSafeFormatter` redaction, stderr handler configured |
 
 ## Transport Modes
 

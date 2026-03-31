@@ -161,7 +161,7 @@ Tool call arrives (JSON-RPC)
 - [x] `tests/test_message.py` — valid message, missing mandatory fields, length violations, real PAN rejection, test PAN acceptance
 - [x] `tests/test_rag.py` — mock ChromaDB collection, empty collection handling, uninitialized collection
 - [x] `tests/test_timeout.py` — slow coroutine returns error dict within deadline
-- [ ] Coverage gate: 80%+
+- [x] Coverage gate: 91% (target 80%+)
 
 #### Phase 5: Deployment & Release (Week 5)
 
