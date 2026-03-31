@@ -3,7 +3,10 @@ import chromadb
 import logging
 from pathlib import Path
 from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
-from knowledge.chunker import chunk_text
+try:
+    from knowledge.chunker import chunk_text
+except ModuleNotFoundError:
+    from chunker import chunk_text
 
 logger = logging.getLogger(__name__)
 
