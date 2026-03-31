@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 jPOS MCP Server — a Model Context Protocol server that provides deterministic ISO 8583 and jPOS framework lookups to AI agents. Tools replace AI inference with verified data from JSON files and a ChromaDB-backed RAG pipeline over jPOS documentation.
 
-**Status:** Pre-implementation. `docs/jpos-mcp-guide.md` contains the complete spec (architecture, tool designs, data schemas, deployment). No application code exists yet.
+**Status:** V1 MVP complete. 6 tools implemented, 45 tests (91% coverage), Docker-ready, RAG pipeline with 193 chunks ingested.
 
 ## Build & Run Commands
 
@@ -21,7 +21,7 @@ uv run python main.py
 MCP_TRANSPORT=http MCP_PORT=8000 uv run python main.py
 
 # Open MCP Inspector (browser-based test UI)
-uv run fastmcp dev main.py
+uv run fastmcp dev inspector main.py:mcp
 
 # Run all tests
 uv run pytest tests/ -v
@@ -41,7 +41,8 @@ ruff check .
 # Format
 black .
 
-# Ingest jPOS docs into ChromaDB (one-time, downloads ~90MB embedding model on first run)
+# Ingest docs into ChromaDB (PDFs from knowledge/sources/, markdown from docs/)
+# First run downloads ~90MB embedding model
 uv run python knowledge/ingest.py
 
 # Docker

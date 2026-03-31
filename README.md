@@ -13,7 +13,26 @@ No more guessing packager class names. No more scrolling a 300-page PDF. Call a 
 
 ---
 
+## Table of Contents
+
+- [Quickstart](#quickstart)
+- [Tools](#tools)
+- [Architecture](#architecture)
+- [Testing](#testing)
+- [Knowledge Base (RAG)](#knowledge-base-rag)
+- [Docker](#docker)
+- [Claude Desktop Setup](#claude-desktop-setup)
+- [MCP Inspector](#mcp-inspector)
+- [Security](#security)
+- [Troubleshooting](#troubleshooting)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+
+---
+
 ## Quickstart
+
+**Prerequisites:** Python 3.11+ and [uv](https://docs.astral.sh/uv/) package manager.
 
 ```bash
 # 1. Clone and install
@@ -21,29 +40,15 @@ git clone https://github.com/mohisyed/JPOS-MCP.git
 cd JPOS-MCP
 uv sync
 
-# 2. (Optional) Ingest jPOS docs for semantic search
+# 2. (Optional) Set up the knowledge base for semantic search
 mkdir -p knowledge/sources
 curl -o knowledge/sources/proguide.pdf https://jpos.org/doc/proguide-draft.pdf
 uv run python knowledge/ingest.py
 
-# 3. Add to Claude Desktop
-# macOS: ~/Library/Application Support/Claude/claude_desktop_config.json
-# Windows: %APPDATA%\Claude\claude_desktop_config.json
+# 3. Add to Claude Desktop (see Claude Desktop Setup below)
 ```
 
-```json
-{
-  "mcpServers": {
-    "jpos-expert": {
-      "command": "uv",
-      "args": ["run", "python", "main.py"],
-      "cwd": "/ABSOLUTE/PATH/TO/JPOS-MCP"
-    }
-  }
-}
-```
-
-Restart Claude Desktop. All 6 tools appear in the hammer menu.
+All 6 tools work immediately after step 1. Step 2 enables the `search_jpos` RAG tool with real documentation.
 
 ---
 
@@ -57,6 +62,10 @@ Restart Claude Desktop. All 6 tools appear in the hammer menu.
 | `validate_descriptor` | `jpos` | Lint a Q2 deploy descriptor (channel, QMUX, TM rules) | `xml_content: "<qmux>..."` |
 | `build_message` | `msg` | Validate ISO 8583 field dict (mandatory fields, lengths, PAN safety) | `{"0":"0200", "2":"4111..."}` |
 | `search_jpos` | `docs` | Semantic search over jPOS Programmer's Guide (RAG) | `"How to configure QMUX"` |
+
+### Why deterministic tools instead of LLM inference?
+
+LLMs can guess that field 35 uses `IFA_LLVAR`, but they sometimes hallucinate class names like `IFA_LLTRACK2` (doesn't exist). Our tools read from `data/iso_fields.json` — a verified lookup table — so the answer is always correct. The AI decides *which* tool to call; our code provides the *facts*.
 
 ---
 
@@ -83,49 +92,317 @@ Restart Claude Desktop. All 6 tools appear in the hammer menu.
 │  │  DATA LAYER   │   │  KNOWLEDGE LAYER                        │  │
 │  │  iso_fields   │   │  ChromaDB + sentence-transformers       │  │
 │  │  mti_table    │   │  Chunked jPOS Programmer's Guide        │  │
-│  │  mandatory    │   │                                         │  │
+│  │  mandatory    │   │  + project docs (ISO 8583 deep dive)    │  │
 │  └──────────────┘   └─────────────────────────────────────────┘  │
 │  core/ — timeout guardrails, PAN detection, safe logging         │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
+### Sub-server composition
+
+The server is split into 4 domain-specific sub-servers mounted via `FastMCP.mount()`. Each sub-server is independently testable — a bug in the RAG pipeline doesn't prevent ISO field lookups from working. Adding a new domain is one file + one `mount()` call in `main.py`.
+
+### Timeout guardrails
+
+Every tool is wrapped with `@with_timeout()` using `asyncio.wait_for()`. If a tool hangs (e.g., ChromaDB cold start), it returns a structured error dict instead of blocking the entire MCP server. Timeout tiers:
+
+| Tier | Timeout | Tools |
+|------|---------|-------|
+| Fast | 2s | `lookup_field`, `decode_mti` |
+| Medium | 5s | `build_message`, `validate_descriptor` |
+| Slow | 10s | `generate_packager` |
+| RAG | 15s | `search_jpos` |
+
+---
+
+## Testing
+
+### Why we test
+
+Payment systems have zero tolerance for wrong answers. A bad packager class name (`IFA_LLVAR` vs `IFB_LLHEX`) causes cryptic byte-level parsing errors that take hours to debug. Our tests verify that every tool returns correct, deterministic results across all input types.
+
+### Running tests
+
+```bash
+# Install dev dependencies (pytest, ruff, black, coverage)
+uv sync --dev
+
+# Run all 45 tests
+uv run pytest tests/ -v
+
+# Run a single test file
+uv run pytest tests/test_iso.py -v
+
+# Run a single test function
+uv run pytest tests/test_iso.py::test_decode_mti_request -v
+
+# Run with coverage report (target: 80%+, current: 91%)
+uv run pytest tests/ --cov=servers --cov=core --cov-report=term-missing
+
+# Lint (must pass with zero errors)
+uv run ruff check .
+
+# Format
+uv run black .
+```
+
+### Test structure
+
+| File | What it covers | Why it matters |
+|------|---------------|----------------|
+| `test_iso.py` | `lookup_field`, `decode_mti` — valid/invalid fields, request/response/network MTIs | Ensures field specs match the ISO 8583 standard exactly |
+| `test_jpos_tools.py` | `generate_packager` (BCD/ASCII/default encoding), `validate_descriptor` (QMUX, channel-adaptor, txnmgr, malformed XML) | Catches incorrect jPOS class names before they hit production |
+| `test_message.py` | `build_message` — valid messages, missing MTI, missing mandatory fields, field length violations, real PAN rejection, nonstandard fields | Validates PCI safety and message correctness |
+| `test_rag.py` | `search_jpos` — no collection, empty collection, populated results with mock | Ensures graceful degradation when ChromaDB isn't available |
+| `test_timeout.py` | `@with_timeout` — timeout fires, fast passes, exceptions caught | Proves tools can't hang the MCP server |
+| `test_validators.py` | `luhn_check`, `contains_likely_real_pan` — valid/invalid/short/long, test PAN whitelist, separators | Ensures real card numbers never pass through |
+| `test_logging.py` | `PaymentSafeFormatter` redaction, stderr handler | Proves sensitive fields (PAN, Track 2, PIN) never appear in logs |
+
+### Writing new tests
+
+When adding a tool, cover three categories:
+1. **Happy path** — valid input returns expected output
+2. **Invalid input** — bad types, out-of-range values, malformed data return structured errors
+3. **Edge cases** — boundary values, empty inputs, PCI-sensitive data
+
+All tools are `async def`, so use `@pytest.mark.asyncio`:
+
+```python
+@pytest.mark.asyncio
+async def test_my_new_tool():
+    result = await my_tool("valid input")
+    assert result["expected_key"] == "expected_value"
+```
+
+---
+
+## Knowledge Base (RAG)
+
+The `search_jpos` tool uses semantic search over jPOS documentation via ChromaDB + sentence-transformers.
+
+### How it works
+
+1. **Ingestion** — PDFs and markdown files are split into overlapping chunks (450 words, 70-word overlap)
+2. **Embedding** — Each chunk is converted to a 384-dimensional vector using `all-MiniLM-L6-v2`
+3. **Storage** — Vectors are stored in ChromaDB (embedded, persistent to disk)
+4. **Search** — User queries are embedded and matched via cosine similarity. Top 3 chunks are returned with scores.
+
+### Setting up the knowledge base
+
+```bash
+# Download the jPOS Programmer's Guide (5.3MB PDF)
+mkdir -p knowledge/sources
+curl -o knowledge/sources/proguide.pdf https://jpos.org/doc/proguide-draft.pdf
+
+# Run ingestion (first run downloads ~90MB embedding model)
+uv run python knowledge/ingest.py
+```
+
+The ingest script processes:
+- **PDFs** from `knowledge/sources/*.pdf` — page-by-page chunking
+- **Markdown** from `docs/*.md` — section-aware chunking (splits on `##` headings)
+- **Markdown** from `knowledge/sources/*.md` — for any additional docs you add
+
+Ingestion is **idempotent** — running it again skips existing chunks and only adds new ones.
+
+### Adding your own documents
+
+Drop any `.pdf` or `.md` files into `knowledge/sources/` and re-run:
+
+```bash
+uv run python knowledge/ingest.py
+```
+
+Good candidates:
+- ISO 8583 reference guides
+- Your organization's interchange spec documentation
+- jPOS tutorial pages (save as markdown)
+- GenericPackager XML examples with annotations
+
+### Search quality
+
+| Score | Quality | Meaning |
+|-------|---------|---------|
+| 0.9+ | Strong | Direct answer in the chunk |
+| 0.7–0.9 | Good | Relevant context, may need interpretation |
+| 0.5–0.7 | Partial | Tangentially related, check other chunks |
+
+---
+
 ## Docker
+
+### Build and run
 
 ```bash
 # Build and start (HTTP transport)
 docker compose -f docker/docker-compose.yml up -d --build
 
-# Claude Desktop config for Docker
-# {"mcpServers": {"jpos-expert": {"url": "http://localhost:8000/mcp"}}}
+# View logs
+docker compose -f docker/docker-compose.yml logs -f
+
+# Re-ingest docs after adding new sources
+docker compose -f docker/docker-compose.yml exec jpos-mcp uv run python knowledge/ingest.py
+
+# Check health
+docker compose -f docker/docker-compose.yml exec jpos-mcp curl -sf http://localhost:8000/health
 ```
+
+### Docker architecture
+
+- **Base image:** `python:3.11-slim`
+- **Embedding model** pre-downloaded at build time (avoids 30-60s cold start)
+- **Non-root user** (`appuser:1001`) for security
+- **Persistent volume** for ChromaDB data (survives container restarts)
+- **Healthcheck** every 30s on `/health`
+
+### Claude Desktop with Docker
+
+```json
+{
+  "mcpServers": {
+    "jpos-expert": {
+      "url": "http://localhost:8000/mcp"
+    }
+  }
+}
+```
+
+---
+
+## Claude Desktop Setup
+
+### macOS
+
+Edit `~/Library/Application Support/Claude/claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "jpos-expert": {
+      "command": "uv",
+      "args": ["run", "python", "main.py"],
+      "cwd": "/ABSOLUTE/PATH/TO/JPOS-MCP"
+    }
+  }
+}
+```
+
+### Windows
+
+Edit `%APPDATA%\Claude\claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "jpos-expert": {
+      "command": "uv",
+      "args": ["run", "python", "main.py"],
+      "cwd": "C:\\ABSOLUTE\\PATH\\TO\\JPOS-MCP"
+    }
+  }
+}
+```
+
+After saving, restart Claude Desktop. All tools appear in the hammer (tools) menu.
+
+### Verifying it works
+
+Ask Claude: *"What's the jPOS packager class for field 35?"*
+
+Claude should call `lookup_field(35)` and return the exact spec — `IFA_LLVAR` for ASCII, `IFB_LLHEX` for BCD — not a guess.
+
+---
+
+## MCP Inspector
+
+The MCP Inspector is a browser-based UI for testing tools interactively:
+
+```bash
+uv run fastmcp dev inspector main.py:mcp
+```
+
+This opens a browser at `http://localhost:6274` where you can:
+- See all registered tools and their JSON Schema
+- Call any tool with custom inputs
+- Inspect responses in real time
+- Debug tool errors without needing Claude Desktop
+
+---
 
 ## Security
 
 This server is designed with PCI DSS awareness:
 
-- **Real PANs are rejected** — Luhn algorithm detects real card numbers; only test PANs (`4111111111111111`, etc.) are accepted
-- **Sensitive fields redacted from logs** — fields 2, 35, 45, 52, 55, 64 are never logged
-- **stderr-only logging** — stdout is reserved for JSON-RPC (stdio transport)
-- **Non-root Docker** — runs as `appuser:1001`
-- **No credentials** — the server stores no keys, tokens, or secrets
+- **Real PANs are rejected** — The Luhn algorithm detects real card numbers in any tool input. Only test PANs (`4111111111111111`, `5500005555555559`, etc.) are accepted. This runs **before** any other processing.
+- **Sensitive fields redacted from logs** — `PaymentSafeFormatter` strips fields 2 (PAN), 35 (Track 2), 45 (Track 1), 52 (PIN), 55 (EMV), and 64 (MAC) from all log output.
+- **stderr-only logging** — stdout is reserved for the JSON-RPC stream (stdio transport). A single `print()` would corrupt the protocol.
+- **Non-root Docker** — Container runs as `appuser:1001`.
+- **No credentials** — The server stores no keys, tokens, or secrets.
+- **Pinned dependencies** — `fastmcp==3.1.1` exact pin prevents supply chain surprises.
+- **Hardcoded tool descriptions** — Tool descriptions are in Python decorators, never loaded from external data (prevents injection).
 
-## Development
+### What must never pass through this server
 
+| Data | Reason |
+|------|--------|
+| Real PANs | PCI DSS Requirement 3 |
+| Track 1/2/3 data | Prohibited after authorization |
+| CVV/CVV2/CVC2 | PCI DSS 3.2.1 |
+| Real cryptographic keys | HSM-managed only |
+| PIN blocks | Must not traverse uncontrolled layers |
+
+---
+
+## Troubleshooting
+
+### `ModuleNotFoundError: No module named 'fastmcp'`
+
+Dependencies aren't installed. Run:
+```bash
+uv sync
+```
+
+### `search_jpos` returns "Knowledge base not initialized"
+
+ChromaDB hasn't been populated. Run:
+```bash
+mkdir -p knowledge/sources
+curl -o knowledge/sources/proguide.pdf https://jpos.org/doc/proguide-draft.pdf
+uv run python knowledge/ingest.py
+```
+
+### Claude Desktop doesn't show tools
+
+1. Check that `cwd` in `claude_desktop_config.json` is an **absolute path**
+2. Make sure `uv` is in your PATH (try running `uv --version` in terminal)
+3. Restart Claude Desktop completely (quit + reopen, not just close window)
+
+### Tests fail with import errors
+
+Make sure you installed dev dependencies:
 ```bash
 uv sync --dev
-uv run pytest tests/ -v                          # 45 tests
-uv run pytest tests/ --cov=servers --cov=core     # 91% coverage
-uv run ruff check .                               # lint
-uv run fastmcp dev main.py                        # MCP Inspector UI
 ```
+
+### `print()` broke the stdio transport
+
+Any stdout output corrupts JSON-RPC. Find and remove `print()` statements. Use `logging.getLogger(__name__).info()` instead — it writes to stderr.
+
+### Timeout errors on `search_jpos`
+
+First call after startup can take 5-10s (ChromaDB + embedding model cold start). The 15s timeout accommodates this. If it persists, check that `knowledge/chroma_db/` exists and has data.
+
+---
 
 ## Roadmap
 
-- [x] **V1 — MVP** — 6 tools, Claude Desktop, Docker, 91% test coverage
+- [x] **V1 — MVP** — 6 tools, Claude Desktop, Docker, 91% test coverage, RAG with PDF + markdown ingestion
 - [ ] **V2 — Enhanced** — Java sidecar (live pack/unpack), custom interchange specs, jPOS log parser, OAuth 2.1, PyPI package, MCP registry, CI/CD
 - [ ] **V3 — Platform** — Hosted deployment, multi-spec (Visa/MC/Amex/Discover), horizontal scaling, transaction analytics
 
 See [docs/roadmap-and-architecture.md](docs/roadmap-and-architecture.md) for full details.
+
+---
 
 ## Contributing
 

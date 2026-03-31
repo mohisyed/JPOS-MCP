@@ -22,6 +22,9 @@ col = client.get_or_create_collection(
 )
 
 
+DOCS_PATH = Path(__file__).parent.parent / "docs"
+
+
 def ingest_pdf(path: Path, source_name: str) -> int:
     doc = fitz.open(str(path))
     added = 0
@@ -44,9 +47,57 @@ def ingest_pdf(path: Path, source_name: str) -> int:
     return added
 
 
+def ingest_markdown(path: Path, source_name: str) -> int:
+    """Ingest a markdown file, splitting on ## headings for section metadata."""
+    text = path.read_text(encoding="utf-8")
+    added = 0
+    # Split by ## headings to preserve section context
+    sections = []
+    current_section = "Introduction"
+    current_text = []
+    for line in text.split("\n"):
+        if line.startswith("## "):
+            if current_text:
+                sections.append((current_section, "\n".join(current_text)))
+            current_section = line.lstrip("# ").strip()
+            current_text = []
+        else:
+            current_text.append(line)
+    if current_text:
+        sections.append((current_section, "\n".join(current_text)))
+
+    for section_name, section_text in sections:
+        if not section_text.strip():
+            continue
+        for i, chunk in enumerate(chunk_text(section_text)):
+            chunk_id = f"{source_name}_{section_name[:30].replace(' ', '_')}_c{i}"
+            if col.get(ids=[chunk_id])["ids"]:
+                continue
+            prefixed = f"[{source_name} > {section_name}]\n{chunk}"
+            col.add(
+                documents=[prefixed],
+                metadatas=[{"source": source_name, "section": section_name}],
+                ids=[chunk_id],
+            )
+            added += 1
+    logger.info(f"{source_name}: added {added} new chunks")
+    return added
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     total = 0
+
+    # Ingest PDFs from knowledge/sources/
     for pdf in sorted(SOURCES_PATH.glob("*.pdf")):
         total += ingest_pdf(pdf, pdf.stem)
+
+    # Ingest markdown docs from docs/
+    for md in sorted(DOCS_PATH.glob("*.md")):
+        total += ingest_markdown(md, md.stem)
+
+    # Ingest any markdown in knowledge/sources/ too
+    for md in sorted(SOURCES_PATH.glob("*.md")):
+        total += ingest_markdown(md, md.stem)
+
     print(f"Done. New chunks: {total}. Total in DB: {col.count()}")
