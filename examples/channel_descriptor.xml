@@ -1,0 +1,15 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!--
+  Example: jPOS Q2 channel-adaptor deploy descriptor
+  Validated by jpos_validate_descriptor tool
+-->
+<channel-adaptor name="visa-channel">
+  <channel class="org.jpos.iso.channel.NACChannel"
+           packager="org.jpos.iso.packager.GenericPackager">
+    <property name="host" value="127.0.0.1"/>
+    <property name="port" value="8583"/>
+    <property name="timeout" value="300000"/>
+  </channel>
+  <in>visa-send</in>
+  <out>visa-receive</out>
+</channel-adaptor>

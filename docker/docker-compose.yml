@@ -1,0 +1,27 @@
+version: '3.8'
+services:
+  jpos-mcp:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    ports:
+      - '8000:8000'
+    volumes:
+      - chroma_data:/app/knowledge/chroma_db
+      - ./knowledge/sources:/app/knowledge/sources:ro
+    environment:
+      - MCP_TRANSPORT=http
+      - MCP_PORT=8000
+      - LOG_LEVEL=INFO
+      - PYTHONUNBUFFERED=1
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'curl', '-sf', 'http://localhost:8000/health']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+volumes:
+  chroma_data:
+    driver: local

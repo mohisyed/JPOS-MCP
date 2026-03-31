@@ -163,16 +163,16 @@ Tool call arrives (JSON-RPC)
 - [x] `tests/test_timeout.py` — slow coroutine returns error dict within deadline
 - [x] Coverage gate: 91% (target 80%+)
 
-#### Phase 5: Deployment & Release (Week 5)
+#### Phase 5: Deployment & Release (Week 5) -- DONE
 
-- [ ] `docker/Dockerfile` — python:3.11-slim, pre-download embedding model at build, non-root user
-- [ ] `docker/docker-compose.yml` — persistent ChromaDB volume, healthcheck, read-only sources mount
-- [ ] `/health` endpoint — version, tool count, ChromaDB chunk count
-- [ ] Claude Desktop config verified (macOS + Windows paths)
-- [ ] `README.md` — bold value prop, 3-step quickstart, tool reference table, architecture diagram, demo GIF
-- [ ] `CONTRIBUTING.md`, `LICENSE` (MIT)
+- [x] `docker/Dockerfile` — python:3.11-slim, pre-download embedding model at build, non-root user
+- [x] `docker/docker-compose.yml` — persistent ChromaDB volume, healthcheck, read-only sources mount
+- [x] `/health` endpoint — version, tool count, ChromaDB chunk count
+- [x] Claude Desktop config documented (macOS + Windows paths in README)
+- [x] `README.md` — bold value prop, 3-step quickstart, tool reference table, architecture diagram
+- [x] `CONTRIBUTING.md`, `LICENSE` (MIT)
 - [ ] GitHub release: `v0.1.0`
-- [ ] `examples/` — `auth_request.json`, `visa_packager_bcd.xml`, `channel_descriptor.xml`
+- [x] `examples/` — `auth_request.json`, `visa_packager_bcd.xml`, `channel_descriptor.xml`
 
 #### V1 Production Readiness Checklist
 
