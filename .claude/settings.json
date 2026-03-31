@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "prompt",
+            "if": "Bash(git push:*)",
+            "prompt": "A git push was just made. You MUST now update CHANGELOG.md under the [Unreleased] section with all changes that were pushed, following Keep a Changelog format (Added/Changed/Deprecated/Removed/Fixed/Security). Also ensure all implementation decisions align with docs/jpos-mcp-guide.md and docs/roadmap-and-architecture.md."
+          }
+        ]
+      }
+    ]
+  }
+}

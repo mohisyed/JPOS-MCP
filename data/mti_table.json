@@ -1,0 +1,35 @@
+{
+  "versions": {
+    "0": "ISO 8583-1:1987",
+    "1": "ISO 8583-2:1993",
+    "2": "ISO 8583-3:2003"
+  },
+  "classes": {
+    "1": {"name": "Authorization"},
+    "2": {"name": "Financial Transaction"},
+    "3": {"name": "File Action"},
+    "4": {"name": "Reversal/Chargeback"},
+    "5": {"name": "Reconciliation"},
+    "6": {"name": "Administrative"},
+    "7": {"name": "Fee Collection"},
+    "8": {"name": "Network Management"}
+  },
+  "functions": {
+    "0": {"name": "Request"},
+    "1": {"name": "Request Response"},
+    "2": {"name": "Advice"},
+    "3": {"name": "Advice Response"},
+    "4": {"name": "Notification"},
+    "5": {"name": "Notification Acknowledgement"},
+    "6": {"name": "Instruction"},
+    "7": {"name": "Instruction Acknowledgement"}
+  },
+  "origins": {
+    "0": "Acquirer",
+    "1": "Acquirer Repeat",
+    "2": "Issuer",
+    "3": "Issuer Repeat",
+    "4": "Other",
+    "5": "Other Repeat"
+  }
+}
