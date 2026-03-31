@@ -23,3 +23,17 @@ async def test_search_jpos_with_results(mock_chroma_collection):
     assert result[0]["score"] == 0.85
     assert result[0]["quality"] == "good"
     assert "source" in result[0]
+
+
+@pytest.mark.asyncio
+async def test_search_jpos_empty_collection():
+    """Empty collection should return helpful error."""
+    from unittest.mock import MagicMock
+
+    empty_col = MagicMock()
+    empty_col.count.return_value = 0
+    with patch("servers.rag._get_collection", new_callable=AsyncMock, return_value=empty_col):
+        result = await search_jpos("how to configure QMUX")
+    assert len(result) == 1
+    assert "error" in result[0]
+    assert "empty" in result[0]["error"].lower()

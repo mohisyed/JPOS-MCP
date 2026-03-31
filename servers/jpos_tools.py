@@ -129,7 +129,7 @@ async def validate_descriptor(
         ch_el = root.find("channel")
         check = (
             {el.get("name", "").lower(): el.get("value", "") for el in ch_el.findall("property")}
-            if ch_el
+            if ch_el is not None
             else props
         )
         if "host" not in check:
