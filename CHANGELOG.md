@@ -11,8 +11,23 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This p
 ### Planned
 - GitHub release: `v0.1.0`
 - Demo GIF for README
-- Ingest jPOS Programmer's Guide PDF + tutorial HTML pages
-- Collect GenericPackager XML examples (Visa, MC, generic)
+- Align tests with Section 14 class-based patterns from updated guide
+- Implement Section 19 enterprise customization (`core/spec_loader.py`, `custom_spec/` layered overrides)
+
+### Added
+- `knowledge/ingest.py` — markdown ingestion with section-aware chunking (splits on `##` headings), auto-ingests `docs/*.md` alongside PDFs
+- `tests/test_mcp_integration.py` — 9 MCP protocol integration tests via FastMCP Client (tool registration, namespace mounting, JSON Schema generation, end-to-end calls, PAN safety through protocol)
+- `README.md` — comprehensive rewrite: table of contents, detailed testing section (why/how/structure), RAG setup guide, MCP Inspector instructions, Claude Desktop setup (macOS + Windows), troubleshooting, security details
+- `CONTRIBUTING.md` — expanded: project layout, development workflow, testing guide (categories, mocking, pytest flags), code standards, architecture decisions
+- `docs/jpos-mcp-guide.md` — updated to 4,039 lines: new Section 14 (complete testing strategy with class-based tests, data cross-validation, MCP integration), new Section 19 (enterprise customization with layered spec overrides, custom fields, private doc ingestion)
+- 54 total tests (45 unit + 9 integration), all passing, ruff clean
+- RAG knowledge base: 193 chunks (164 from jPOS PDF + 29 from project docs)
+
+### Changed
+- `CLAUDE.md` — updated status to V1 complete, fixed MCP Inspector command
+
+### Fixed
+- `knowledge/ingest.py` — import path works both as script (`uv run python knowledge/ingest.py`) and as module
 
 ---
 
