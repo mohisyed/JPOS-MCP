@@ -38,9 +38,14 @@
       "jpos_class_ascii": "IFA_LLVAR",
       "jpos_class_default": "IFA_LLVAR",
       "description": "Primary Account Number issued by the card issuer to identify the cardholder account.",
-      "mandatory_for_mtis": ["0100", "0200", "0400"],
+      "mandatory_for_mtis": [
+        "0100",
+        "0200",
+        "0400"
+      ],
       "pci_sensitive": true,
-      "notes": "Must be masked or encrypted in logs and storage per PCI DSS requirements."
+      "notes": "Must be masked or encrypted in logs and storage per PCI DSS requirements.",
+      "luhn_check": true
     },
     "3": {
       "number": 3,
@@ -52,7 +57,13 @@
       "jpos_class_ascii": "IFA_NUMERIC",
       "jpos_class_default": "IFA_NUMERIC",
       "description": "Describes the type of transaction (e.g., purchase, cash advance, refund) and the account types involved.",
-      "mandatory_for_mtis": ["0100", "0110", "0200", "0210", "0400"],
+      "mandatory_for_mtis": [
+        "0100",
+        "0110",
+        "0200",
+        "0210",
+        "0400"
+      ],
       "pci_sensitive": false,
       "notes": "First two digits indicate transaction type, middle two the from-account, last two the to-account."
     },
@@ -66,7 +77,13 @@
       "jpos_class_ascii": "IFA_NUMERIC",
       "jpos_class_default": "IFA_NUMERIC",
       "description": "Transaction amount in the minor unit of the transaction currency (e.g., cents for USD).",
-      "mandatory_for_mtis": ["0100", "0110", "0200", "0210", "0400"],
+      "mandatory_for_mtis": [
+        "0100",
+        "0110",
+        "0200",
+        "0210",
+        "0400"
+      ],
       "pci_sensitive": false,
       "notes": "Right-justified, zero-filled. Interpreted with the currency exponent from field 49."
     },
@@ -108,7 +125,15 @@
       "jpos_class_ascii": "IFA_NUMERIC",
       "jpos_class_default": "IFA_NUMERIC",
       "description": "Date and time of message transmission in MMDDhhmmss format (UTC/GMT).",
-      "mandatory_for_mtis": ["0100", "0110", "0200", "0210", "0400", "0800", "0810"],
+      "mandatory_for_mtis": [
+        "0100",
+        "0110",
+        "0200",
+        "0210",
+        "0400",
+        "0800",
+        "0810"
+      ],
       "pci_sensitive": false,
       "notes": "Format: MMDDhhmmss. Always expressed in UTC/GMT."
     },
@@ -164,7 +189,15 @@
       "jpos_class_ascii": "IFA_NUMERIC",
       "jpos_class_default": "IFA_NUMERIC",
       "description": "Unique trace number assigned by the originator to identify the transaction.",
-      "mandatory_for_mtis": ["0100", "0110", "0200", "0210", "0400", "0800", "0810"],
+      "mandatory_for_mtis": [
+        "0100",
+        "0110",
+        "0200",
+        "0210",
+        "0400",
+        "0800",
+        "0810"
+      ],
       "pci_sensitive": false,
       "notes": "Used for matching requests to responses. Must be unique within a given time period."
     },
@@ -318,7 +351,11 @@
       "jpos_class_ascii": "IFA_NUMERIC",
       "jpos_class_default": "IFA_NUMERIC",
       "description": "Method by which the PAN was entered at the point of service (e.g., magnetic stripe, chip, manual).",
-      "mandatory_for_mtis": ["0100", "0200", "0400"],
+      "mandatory_for_mtis": [
+        "0100",
+        "0200",
+        "0400"
+      ],
       "pci_sensitive": false,
       "notes": "First two digits = PAN entry mode, last digit = PIN entry capability."
     },
@@ -360,7 +397,11 @@
       "jpos_class_ascii": "IFA_NUMERIC",
       "jpos_class_default": "IFA_NUMERIC",
       "description": "Condition under which the transaction takes place at the point of service (e.g., normal, customer not present).",
-      "mandatory_for_mtis": ["0100", "0200", "0400"],
+      "mandatory_for_mtis": [
+        "0100",
+        "0200",
+        "0400"
+      ],
       "pci_sensitive": false,
       "notes": ""
     },
@@ -494,15 +535,18 @@
       "number": 35,
       "name": "Track 2 Data",
       "format": "LLVAR",
-      "type": "alphanumeric",
+      "type": "special",
       "max_length": 37,
       "jpos_class_bcd": "IFB_LLHEX",
       "jpos_class_ascii": "IFA_LLVAR",
       "jpos_class_default": "IFA_LLVAR",
       "description": "Track 2 data from the magnetic stripe of the card.",
-      "mandatory_for_mtis": [],
+      "mandatory_for_mtis": [
+        "0100",
+        "0200"
+      ],
       "pci_sensitive": true,
-      "notes": "Contains PAN, expiration date, and service code. Must be protected per PCI DSS."
+      "notes": "Never store after authorization. PCI DSS prohibits this."
     },
     "36": {
       "number": 36,
@@ -524,11 +568,14 @@
       "format": "FIXED",
       "type": "alphanumeric",
       "max_length": 12,
-      "jpos_class_bcd": "IFB_ALPHA",
-      "jpos_class_ascii": "IFA_ALPHA",
-      "jpos_class_default": "IFA_ALPHA",
+      "jpos_class_bcd": "IF_CHAR",
+      "jpos_class_ascii": "IF_CHAR",
+      "jpos_class_default": "IF_CHAR",
       "description": "Reference number assigned by the acquirer to identify the transaction for retrieval purposes.",
-      "mandatory_for_mtis": ["0210", "0400"],
+      "mandatory_for_mtis": [
+        "0210",
+        "0400"
+      ],
       "pci_sensitive": false,
       "notes": "Used in chargebacks and dispute resolution."
     },
@@ -538,11 +585,13 @@
       "format": "FIXED",
       "type": "alphanumeric",
       "max_length": 6,
-      "jpos_class_bcd": "IFB_ALPHA",
-      "jpos_class_ascii": "IFA_ALPHA",
-      "jpos_class_default": "IFA_ALPHA",
+      "jpos_class_bcd": "IF_CHAR",
+      "jpos_class_ascii": "IF_CHAR",
+      "jpos_class_default": "IF_CHAR",
       "description": "Authorization code assigned by the authorizing institution.",
-      "mandatory_for_mtis": ["0210"],
+      "mandatory_for_mtis": [
+        "0210"
+      ],
       "pci_sensitive": false,
       "notes": "Also known as the approval code."
     },
@@ -552,11 +601,15 @@
       "format": "FIXED",
       "type": "alphanumeric",
       "max_length": 2,
-      "jpos_class_bcd": "IFB_ALPHA",
-      "jpos_class_ascii": "IFA_ALPHA",
-      "jpos_class_default": "IFA_ALPHA",
+      "jpos_class_bcd": "IF_CHAR",
+      "jpos_class_ascii": "IF_CHAR",
+      "jpos_class_default": "IF_CHAR",
       "description": "Code indicating the disposition of the message (e.g., 00=approved, 05=declined).",
-      "mandatory_for_mtis": ["0110", "0210", "0810"],
+      "mandatory_for_mtis": [
+        "0110",
+        "0210",
+        "0810"
+      ],
       "pci_sensitive": false,
       "notes": "Common values: 00=Approved, 05=Do Not Honor, 12=Invalid Transaction, 51=Insufficient Funds."
     },
@@ -580,11 +633,17 @@
       "format": "FIXED",
       "type": "alphanumeric",
       "max_length": 8,
-      "jpos_class_bcd": "IFB_ALPHA",
-      "jpos_class_ascii": "IFA_ALPHA",
-      "jpos_class_default": "IFA_ALPHA",
+      "jpos_class_bcd": "IF_CHAR",
+      "jpos_class_ascii": "IF_CHAR",
+      "jpos_class_default": "IF_CHAR",
       "description": "Unique identifier of the terminal at the card acceptor location.",
-      "mandatory_for_mtis": ["0100", "0110", "0200", "0210", "0400"],
+      "mandatory_for_mtis": [
+        "0100",
+        "0110",
+        "0200",
+        "0210",
+        "0400"
+      ],
       "pci_sensitive": false,
       "notes": "Also known as Terminal ID (TID)."
     },
@@ -594,11 +653,17 @@
       "format": "FIXED",
       "type": "alphanumeric",
       "max_length": 15,
-      "jpos_class_bcd": "IFB_ALPHA",
-      "jpos_class_ascii": "IFA_ALPHA",
-      "jpos_class_default": "IFA_ALPHA",
+      "jpos_class_bcd": "IF_CHAR",
+      "jpos_class_ascii": "IF_CHAR",
+      "jpos_class_default": "IF_CHAR",
       "description": "Unique identifier assigned by the acquirer to the card acceptor (merchant).",
-      "mandatory_for_mtis": ["0100", "0110", "0200", "0210", "0400"],
+      "mandatory_for_mtis": [
+        "0100",
+        "0110",
+        "0200",
+        "0210",
+        "0400"
+      ],
       "pci_sensitive": false,
       "notes": "Also known as Merchant ID (MID)."
     },
@@ -608,9 +673,9 @@
       "format": "FIXED",
       "type": "alphanumeric",
       "max_length": 40,
-      "jpos_class_bcd": "IFB_ALPHA",
-      "jpos_class_ascii": "IFA_ALPHA",
-      "jpos_class_default": "IFA_ALPHA",
+      "jpos_class_bcd": "IF_CHAR",
+      "jpos_class_ascii": "IF_CHAR",
+      "jpos_class_default": "IF_CHAR",
       "description": "Name and location of the card acceptor (merchant name, city, state, country).",
       "mandatory_for_mtis": [],
       "pci_sensitive": false,
@@ -776,7 +841,7 @@
       "format": "LLLVAR",
       "type": "binary",
       "max_length": 999,
-      "jpos_class_bcd": "IFB_LLLBINARY",
+      "jpos_class_bcd": "IFB_LLLHEX",
       "jpos_class_ascii": "IFA_LLLVAR",
       "jpos_class_default": "IFA_LLLVAR",
       "description": "Integrated Circuit Card (ICC/EMV) related data containing TLV-encoded EMV tags.",
@@ -990,7 +1055,10 @@
       "jpos_class_ascii": "IFA_NUMERIC",
       "jpos_class_default": "IFA_NUMERIC",
       "description": "Code identifying the type of network management action (e.g., sign-on, sign-off, key exchange).",
-      "mandatory_for_mtis": ["0800", "0810"],
+      "mandatory_for_mtis": [
+        "0800",
+        "0810"
+      ],
       "pci_sensitive": false,
       "notes": "Common values: 001=Sign-On, 002=Sign-Off, 301=Echo Test."
     },
@@ -1270,7 +1338,9 @@
       "jpos_class_ascii": "IFA_NUMERIC",
       "jpos_class_default": "IFA_NUMERIC",
       "description": "Contains data elements from the original transaction for reversals and chargebacks.",
-      "mandatory_for_mtis": ["0400"],
+      "mandatory_for_mtis": [
+        "0400"
+      ],
       "pci_sensitive": false,
       "notes": "Format: original MTI (4) + original STAN (6) + original date/time (10) + original acquirer ID (11) + original forwarding ID (11)."
     },
