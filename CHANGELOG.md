@@ -8,6 +8,23 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This p
 
 ## [Unreleased]
 
+### Added
+- **Query expansion** in `servers/rag.py` (`_expand_query`) — automatically adds context to short or jargon-heavy queries before embedding (jPOS class names, ISO acronyms, field numbers). Queries over 15 words are passed through unchanged.
+- 5 new tests for query expansion behavior
+
+### Changed
+- **RAG quality benchmark: 0.576 → 0.615 average top score** across 14 representative queries
+- **86% strong queries** (was 60%) — 12/14 strong, 2/14 good, 0 partial
+- **Query "field 35 Track 2"**: 0.436 → 0.580 (PARTIAL → STRONG)
+- **Query "IFA_LLVAR vs IFB_LLHEX"**: 0.450 → 0.568 (PARTIAL → STRONG)
+- **Query "How do I configure field 39"**: 0.55 → 0.656
+- **Chunker** (`knowledge/chunker.py`) — production-grade quality filtering:
+  - Strips PDF boilerplate (copyright, IHS license, ISO page headers)
+  - Removes TOC dot-leader lines (`. . . . .` table of contents)
+  - Rejects chunks with <25 real words
+  - Letter-ratio threshold relaxed for tables/code (0.35) vs prose (0.55)
+  - Reduced chunk count from 621 → 546 (filtered 75 junk chunks)
+
 ### Planned
 - GitHub release: `v0.1.0`
 - Demo GIF for README

@@ -1,6 +1,40 @@
 import pytest
 from unittest.mock import patch, AsyncMock
-from servers.rag import search_jpos
+from servers.rag import search_jpos, _expand_query
+
+
+def test_expand_query_adds_field_context():
+    """Field number queries should get field context added."""
+    expanded = _expand_query("How does field 35 work?")
+    assert "data element" in expanded
+    assert "35" in expanded
+
+
+def test_expand_query_expands_jpos_classes():
+    """jPOS class names should expand to encoding context."""
+    expanded = _expand_query("IFA_LLVAR")
+    assert "ASCII" in expanded
+    assert "packager" in expanded.lower()
+
+
+def test_expand_query_expands_acronyms():
+    """Acronyms like STAN, MTI should get full context."""
+    expanded = _expand_query("What is STAN?")
+    assert "system trace" in expanded.lower()
+
+
+def test_expand_query_skips_long_queries():
+    """Already-detailed queries should not be expanded."""
+    long_q = " ".join(["word"] * 20)
+    assert _expand_query(long_q) == long_q
+
+
+def test_expand_query_no_duplicate_expansion():
+    """Don't add expansion if those terms are already in the query."""
+    q = "ASCII variable length packager class jPOS field encoding IFA_LLVAR"
+    expanded = _expand_query(q)
+    # The expansion text should not be added again
+    assert expanded.lower().count("ascii variable length") == 1
 
 
 @pytest.mark.asyncio
