@@ -21,7 +21,7 @@ async def test_search_jpos_with_results(mock_chroma_collection):
         result = await search_jpos("how to configure QMUX")
     assert len(result) == 2
     assert result[0]["score"] == 0.85
-    assert result[0]["quality"] == "good"
+    assert result[0]["quality"] == "strong"
     assert "source" in result[0]
 
 

@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 CHROMA_PATH = Path(__file__).parent / "chroma_db"
 SOURCES_PATH = Path(__file__).parent / "sources"
 
-embed_fn = SentenceTransformerEmbeddingFunction(model_name="all-MiniLM-L6-v2")
+embed_fn = SentenceTransformerEmbeddingFunction(model_name="all-mpnet-base-v2")
 client = chromadb.PersistentClient(path=str(CHROMA_PATH))
 col = client.get_or_create_collection(
     name="jpos_docs",
@@ -25,9 +25,19 @@ col = client.get_or_create_collection(
 DOCS_PATH = Path(__file__).parent.parent / "docs"
 
 
+def _short_source(source_name: str) -> str:
+    """Shorten verbose PDF filenames for display only — embeddings see clean text."""
+    if "ISO 8583" in source_name:
+        return "ISO 8583 Spec"
+    if "proguide" in source_name.lower():
+        return "jPOS Programmer Guide"
+    return source_name[:40]
+
+
 def ingest_pdf(path: Path, source_name: str) -> int:
     doc = fitz.open(str(path))
     added = 0
+    short_name = _short_source(source_name)
     for page_num in range(len(doc)):
         text = doc[page_num].get_text("text")
         if not text.strip():
@@ -36,14 +46,21 @@ def ingest_pdf(path: Path, source_name: str) -> int:
             chunk_id = f"{source_name}_p{page_num}_c{i}"
             if col.get(ids=[chunk_id])["ids"]:
                 continue  # idempotent — skip existing
-            prefixed = f"[{source_name} > Page {page_num + 1}]\n{chunk}"
+            # Embed pure content without metadata prefix —
+            # the metadata is stored separately and surfaced at query time
             col.add(
-                documents=[prefixed],
-                metadatas=[{"source": source_name, "page": page_num + 1}],
+                documents=[chunk],
+                metadatas=[
+                    {
+                        "source": short_name,
+                        "source_full": source_name,
+                        "page": page_num + 1,
+                    }
+                ],
                 ids=[chunk_id],
             )
             added += 1
-    logger.info(f"{source_name}: added {added} new chunks")
+    logger.info(f"{short_name}: added {added} new chunks")
     return added
 
 
@@ -73,9 +90,11 @@ def ingest_markdown(path: Path, source_name: str) -> int:
             chunk_id = f"{source_name}_{section_name[:30].replace(' ', '_')}_c{i}"
             if col.get(ids=[chunk_id])["ids"]:
                 continue
-            prefixed = f"[{source_name} > {section_name}]\n{chunk}"
+            # Prepend the section name once at the start so the embedding
+            # captures topical context without polluting with file paths
+            embedded = f"{section_name}\n\n{chunk}"
             col.add(
-                documents=[prefixed],
+                documents=[embedded],
                 metadatas=[{"source": source_name, "section": section_name}],
                 ids=[chunk_id],
             )

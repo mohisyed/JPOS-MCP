@@ -11,23 +11,47 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This p
 ### Planned
 - GitHub release: `v0.1.0`
 - Demo GIF for README
-- Align tests with Section 14 class-based patterns from updated guide
+- PyPI publishing
+- GitHub Actions CI/CD
 - Implement Section 19 enterprise customization (`core/spec_loader.py`, `custom_spec/` layered overrides)
 
 ### Added
-- `knowledge/ingest.py` — markdown ingestion with section-aware chunking (splits on `##` headings), auto-ingests `docs/*.md` alongside PDFs
 - `tests/test_mcp_integration.py` — 9 MCP protocol integration tests via FastMCP Client (tool registration, namespace mounting, JSON Schema generation, end-to-end calls, PAN safety through protocol)
-- `README.md` — comprehensive rewrite: table of contents, detailed testing section (why/how/structure), RAG setup guide, MCP Inspector instructions, Claude Desktop setup (macOS + Windows), troubleshooting, security details
-- `CONTRIBUTING.md` — expanded: project layout, development workflow, testing guide (categories, mocking, pytest flags), code standards, architecture decisions
-- `docs/jpos-mcp-guide.md` — updated to 4,039 lines: new Section 14 (complete testing strategy with class-based tests, data cross-validation, MCP integration), new Section 19 (enterprise customization with layered spec overrides, custom fields, private doc ingestion)
-- 54 total tests (45 unit + 9 integration), all passing, ruff clean
-- RAG knowledge base: 193 chunks (164 from jPOS PDF + 29 from project docs)
+- `knowledge/ingest.py` — markdown ingestion with section-aware chunking (splits on `##` headings), auto-ingests `docs/*.md` alongside PDFs
+- `docs/iso8583-wikipedia-reference.md` — Wikipedia ISO 8583 field table reference for cross-validation
+- `docs/jpos-packager-classes.md` — dedicated jPOS packager class reference (IFA_/IFB_ classes, common mistakes, quick reference table for all critical fields)
+- `_meta` block in `data/iso_fields.json` documenting spec version (ISO 8583-1:1987) and pointing to `custom_spec/` for overrides
+- ISO 8583-1:2003 spec PDF ingested into RAG (203 chunks)
+- README.md comprehensive rewrite: table of contents, detailed testing section, RAG setup guide, MCP Inspector instructions, Claude Desktop setup (macOS + Windows), troubleshooting, security details
+- CONTRIBUTING.md expanded: project layout, development workflow, testing guide, code standards, architecture decisions
+- `docs/jpos-mcp-guide.md` — updated to 4,039 lines: new Section 14 (complete testing strategy), new Section 19 (enterprise customization)
 
 ### Changed
+- **RAG embedding model upgraded** from `all-MiniLM-L6-v2` (384d) to `all-mpnet-base-v2` (768d) for higher quality semantic search
+- **Chunk size** reduced from 450 → 200 words with overlap 70 → 40 for more focused embeddings
+- **Quality thresholds** recalibrated for mpnet: strong ≥0.55, good ≥0.40, partial ≥0.25 (chunks below 0.25 filtered as noise)
+- **PDF chunks no longer pollute embeddings** with verbose filename prefixes — metadata stored separately
+- **Cross-referenced `iso_fields.json`** against ISO 8583:1987 spec + Wikipedia: 17 field corrections (DE28-31, DE34, DE36, DE41-43, DE49-51, DE55)
 - `CLAUDE.md` — updated status to V1 complete, fixed MCP Inspector command
+- RAG knowledge base: **621 chunks** (was 193) covering jPOS Programmer Guide + ISO 8583-1:2003 spec + Wikipedia reference + project docs + jPOS packager class reference
 
 ### Fixed
 - `knowledge/ingest.py` — import path works both as script (`uv run python knowledge/ingest.py`) and as module
+- `knowledge/chunker.py` — strips PDF boilerplate (copyright headers, IHS license notices) before chunking
+- `servers/jpos_tools.py` — `validate_descriptor` uses `is not None` check instead of truthy element check (fixes `DeprecationWarning`)
+- DE2 missing `luhn_check: true`
+- DE35 wrong type (`alphanumeric` → `special`), missing `mandatory_for_mtis`
+- DE37/38/39/41/42/43 wrong jPOS class (`IFB_ALPHA`/`IFA_ALPHA` → `IF_CHAR`)
+- DE55 wrong BCD class (`IFB_LLLBINARY` → `IFB_LLLHEX`)
+
+### Production Audit (2026-04-10)
+Comprehensive audit completed across 6 phases — **all PASS**:
+1. **Code quality** — ruff clean, 54/54 tests, 91% coverage
+2. **Server startup** — stdio + HTTP transports both verified
+3. **End-to-end MCP** — 38/38 tool calls succeed via Client (12 fields, 10 MTIs, 2 packagers, 5 descriptors, 6 messages, 2 RAG, 1 health)
+4. **Data integrity** — 129 fields, no broken refs, PCI fields have notes, schema complete, valid jPOS class names
+5. **Security** — 6 real PANs caught, separator variants handled, all test PANs allowed, PCI field redaction working, zero `print()` statements
+6. **Performance** — tool latency 1-10 microseconds, timeout fires within 1ms of deadline, exceptions return structured errors
 
 ---
 

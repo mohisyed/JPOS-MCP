@@ -29,7 +29,7 @@ async def _get_collection():
         chroma_path = Path(__file__).parent.parent / "knowledge" / "chroma_db"
         if not chroma_path.exists():
             return None
-        embed_fn = SentenceTransformerEmbeddingFunction(model_name="all-MiniLM-L6-v2")
+        embed_fn = SentenceTransformerEmbeddingFunction(model_name="all-mpnet-base-v2")
         client = chromadb.PersistentClient(path=str(chroma_path))
         _collection = client.get_or_create_collection(
             name="jpos_docs",
@@ -76,7 +76,10 @@ async def search_jpos(
             }
         ]
 
-    results = col.query(query_texts=[query], n_results=min(3, col.count()))
+    results = col.query(query_texts=[query], n_results=min(5, col.count()))
+    # Quality thresholds calibrated for all-mpnet-base-v2:
+    # 0.55+ = strong (direct answer), 0.40-0.55 = good (relevant context),
+    # 0.25-0.40 = partial (tangential), <0.25 = filter out
     return [
         {
             "chunk": results["documents"][0][i],
@@ -86,9 +89,10 @@ async def search_jpos(
             "score": round(1.0 - results["distances"][0][i], 3),
             "quality": (
                 "strong"
-                if (1 - results["distances"][0][i]) >= 0.9
-                else "good" if (1 - results["distances"][0][i]) >= 0.7 else "partial"
+                if (1 - results["distances"][0][i]) >= 0.55
+                else "good" if (1 - results["distances"][0][i]) >= 0.40 else "partial"
             ),
         }
         for i in range(len(results["documents"][0]))
+        if (1 - results["distances"][0][i]) >= 0.25  # filter noise
     ]

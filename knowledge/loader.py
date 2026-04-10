@@ -13,7 +13,7 @@ def get_collection():
     global _client, _collection
     if _collection is not None:
         return _collection
-    embed_fn = SentenceTransformerEmbeddingFunction(model_name="all-MiniLM-L6-v2")
+    embed_fn = SentenceTransformerEmbeddingFunction(model_name="all-mpnet-base-v2")
     _client = chromadb.PersistentClient(path=str(CHROMA_PATH))
     _collection = _client.get_or_create_collection(
         name="jpos_docs",
