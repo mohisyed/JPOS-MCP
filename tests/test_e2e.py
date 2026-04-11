@@ -1,0 +1,484 @@
+"""
+End-to-end tests that exercise the full server through realistic user workflows.
+
+These tests simulate what an AI agent (Claude, Cursor, Copilot) would actually do:
+multi-step tool chains that mimic how a payment developer uses the server.
+
+Unlike `test_mcp_integration.py` (single tool calls), these tests verify complete
+workflows: looking up a field → generating a packager → validating it → building
+a message → searching docs for context.
+
+E2E tests use the in-process FastMCP Client (not subprocess) for speed and
+determinism. The Client exercises the same JSON-RPC protocol layer as a remote
+client; the only difference is no network round-trip.
+"""
+
+import xml.etree.ElementTree as ET
+
+import pytest
+from fastmcp import Client
+
+from main import mcp
+
+
+@pytest.fixture
+async def client():
+    """Create a FastMCP test client connected to the real server."""
+    async with Client(mcp) as c:
+        yield c
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Workflow 1: Build a Visa authorization packager from scratch
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class TestWorkflowVisaAuthPackager:
+    """
+    A payment developer needs to build a Visa BCD authorization packager.
+    They use the MCP server to:
+    1. Look up each field they need
+    2. Generate the packager XML
+    3. Validate that the XML is well-formed
+    4. Build a sample auth message and validate it against the packager
+    """
+
+    @pytest.mark.asyncio
+    async def test_full_visa_auth_workflow(self, client):
+        # Step 1: developer looks up the critical Visa auth fields
+        critical_fields = [2, 3, 4, 7, 11, 22, 35, 41, 42]
+        field_specs = {}
+        for fnum in critical_fields:
+            r = await client.call_tool("iso_lookup_field", {"field_number": fnum})
+            assert r.is_error is False, f"Field {fnum} lookup failed"
+            field_specs[fnum] = r.data
+            assert "name" in field_specs[fnum]
+            assert "max_length" in field_specs[fnum]
+            assert "jpos_class_bcd" in field_specs[fnum]
+
+        # Step 2: developer generates the packager XML
+        field_list = ",".join(str(f) for f in critical_fields)
+        r = await client.call_tool(
+            "jpos_generate_packager",
+            {"description": f"Visa auth packager for fields {field_list} using BCD"},
+        )
+        assert r.is_error is False
+        xml = r.content[0].text
+        assert "<isopackager>" in xml
+        assert "org.jpos.iso.IFB_" in xml  # BCD classes used
+
+        # Step 3: developer validates the XML is well-formed
+        try:
+            root = ET.fromstring(xml)
+        except ET.ParseError:
+            pytest.fail("Generated packager XML is not well-formed")
+
+        # All requested fields must be present in the XML
+        ids_in_xml = {int(el.get("id")) for el in root.findall("isofield")}
+        for fnum in critical_fields:
+            assert fnum in ids_in_xml, f"Field {fnum} missing from generated packager"
+        # Plus mandatory MTI and bitmap
+        assert 0 in ids_in_xml
+        assert 1 in ids_in_xml
+
+        # Step 4: developer builds a sample auth message
+        sample_msg = {
+            "0": "0100",
+            "2": "4111111111111111",  # test PAN
+            "3": "000000",
+            "4": "000000001000",
+            "7": "0410120000",
+            "11": "123456",
+            "22": "051",
+            "25": "00",
+            "41": "TERM0001",
+            "42": "MERCHANT0000001",
+        }
+        r = await client.call_tool("msg_build_message", {"fields": sample_msg})
+        assert r.is_error is False
+        assert r.data["is_valid"] is True
+        assert r.data["mti"] == "0100"
+        assert len(r.data["missing_mandatory"]) == 0
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Workflow 2: Debug a failed transaction reversal
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class TestWorkflowReversalDebugging:
+    """
+    A developer is debugging a failed reversal. They use the server to:
+    1. Decode the original MTI and the reversal MTI
+    2. Look up the response code field to understand the failure
+    3. Search the docs for reversal handling guidance
+    4. Validate a corrected reversal message
+    """
+
+    @pytest.mark.asyncio
+    async def test_reversal_debugging_workflow(self, client):
+        # Step 1: decode the original 0200 financial request
+        r = await client.call_tool("iso_decode_mti", {"mti": "0200"})
+        assert r.is_error is False
+        assert r.data["message_class"] == "Financial Transaction"
+        assert r.data["expected_response"] == "0210"
+
+        # Step 2: decode the 0420 reversal advice
+        r = await client.call_tool("iso_decode_mti", {"mti": "0420"})
+        assert r.is_error is False
+        assert "Reversal" in r.data["message_class"]
+        assert r.data["message_function"] == "Advice"
+
+        # Step 3: look up DE39 (response code) to understand the failure
+        r = await client.call_tool("iso_lookup_field", {"field_number": 39})
+        assert r.is_error is False
+        assert r.data["max_length"] == 2
+        assert r.data["format"] == "FIXED"
+
+        # Step 4: search docs for reversal handling
+        r = await client.call_tool(
+            "docs_search_jpos", {"query": "How to handle ISO 8583 message reversal?"}
+        )
+        assert r.is_error is False
+        assert len(r.data) > 0
+        # Top result should be at least "good" quality
+        assert r.data[0]["quality"] in ("strong", "good")
+
+        # Step 5: build a valid 0420 reversal message
+        reversal_msg = {
+            "0": "0420",
+            "2": "4111111111111111",
+            "3": "000000",
+            "4": "000000001000",
+            "7": "0410120000",
+            "11": "123457",
+            "22": "051",
+            "25": "00",
+            "37": "REF000000001",  # original retrieval reference
+            "41": "TERM0001",
+            "42": "MERCHANT0000001",
+            "90": "020010040000123456",  # original data elements (42 digits required)
+        }
+        # 90 needs to be 42 chars
+        reversal_msg["90"] = "0" * 42
+        r = await client.call_tool("msg_build_message", {"fields": reversal_msg})
+        assert r.is_error is False
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Workflow 3: Validate a Q2 deploy descriptor
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class TestWorkflowDeployDescriptorValidation:
+    """
+    A developer is configuring a jPOS Q2 deployment with multiple components.
+    They validate each descriptor file before deploying.
+    """
+
+    @pytest.mark.asyncio
+    async def test_validate_full_deployment(self, client):
+        # 1. Channel adaptor — connects to the upstream network
+        channel_xml = """<channel-adaptor name="visa-channel">
+            <channel class="org.jpos.iso.channel.NACChannel"
+                     packager="org.jpos.iso.packager.GenericPackager">
+                <property name="host" value="visa-host.example.com"/>
+                <property name="port" value="8583"/>
+                <property name="timeout" value="60000"/>
+                <property name="packager-config" value="cfg/visa.xml"/>
+            </channel>
+            <in>visa-send</in>
+            <out>visa-receive</out>
+        </channel-adaptor>"""
+        r = await client.call_tool(
+            "jpos_validate_descriptor", {"xml_content": channel_xml}
+        )
+        assert r.is_error is False
+        assert r.data["is_valid"] is True
+        assert r.data["component_type"] == "channel-adaptor"
+
+        # 2. QMUX — multiplexes responses back to requesters via STAN correlation
+        qmux_xml = """<qmux name="visa-mux">
+            <in>visa-receive</in>
+            <out>visa-send</out>
+            <unhandled>visa-unhandled</unhandled>
+            <key>41 11</key>
+        </qmux>"""
+        r = await client.call_tool(
+            "jpos_validate_descriptor", {"xml_content": qmux_xml}
+        )
+        assert r.is_error is False
+        assert r.data["is_valid"] is True
+        assert r.data["component_type"] == "qmux"
+
+        # 3. TransactionManager — orchestrates participants in a 2PC chain
+        txnmgr_xml = """<txnmgr name="visa-txnmgr">
+            <property name="queue" value="txn-queue"/>
+            <property name="sessions" value="10"/>
+            <participant class="org.jpos.transaction.participant.CheckFields">
+                <property name="fields" value="0 2 3 4 7 11 41 42"/>
+            </participant>
+            <participant class="org.jpos.transaction.participant.SendResponse"/>
+        </txnmgr>"""
+        r = await client.call_tool(
+            "jpos_validate_descriptor", {"xml_content": txnmgr_xml}
+        )
+        assert r.is_error is False
+        assert r.data["is_valid"] is True
+
+    @pytest.mark.asyncio
+    async def test_validate_catches_common_mistakes(self, client):
+        # Forgot the host property on a channel
+        bad_channel = """<channel-adaptor name="bad">
+            <channel><property name="port" value="8583"/></channel>
+            <in>i</in><out>o</out>
+        </channel-adaptor>"""
+        r = await client.call_tool(
+            "jpos_validate_descriptor", {"xml_content": bad_channel}
+        )
+        assert r.is_error is False
+        assert r.data["is_valid"] is False
+        assert any("host" in e.lower() for e in r.data["errors"])
+
+        # QMUX with no correlation key
+        bad_qmux = '<qmux name="bad"><in>i</in><out>o</out></qmux>'
+        r = await client.call_tool(
+            "jpos_validate_descriptor", {"xml_content": bad_qmux}
+        )
+        assert r.data["is_valid"] is False
+        assert any("key" in e.lower() for e in r.data["errors"])
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Workflow 4: Security boundary — PCI safety end-to-end
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class TestWorkflowSecurityBoundary:
+    """
+    Verify that the PCI safety guarantees hold when accessed through the
+    MCP protocol layer (not just direct function calls).
+    """
+
+    @pytest.mark.asyncio
+    async def test_real_visa_pan_rejected(self, client):
+        r = await client.call_tool(
+            "msg_build_message",
+            {"fields": {"0": "0200", "2": "4532015112830366", "3": "000000"}},
+        )
+        assert r.is_error is False  # structured error, not protocol error
+        assert r.data["is_valid"] is False
+        assert any("SECURITY" in e for e in r.data["errors"])
+
+    @pytest.mark.asyncio
+    async def test_real_mastercard_pan_rejected(self, client):
+        r = await client.call_tool(
+            "msg_build_message",
+            {"fields": {"0": "0200", "2": "5425233430109903", "3": "000000"}},
+        )
+        assert r.data["is_valid"] is False
+        assert any("SECURITY" in e for e in r.data["errors"])
+
+    @pytest.mark.asyncio
+    async def test_real_amex_pan_rejected(self, client):
+        r = await client.call_tool(
+            "msg_build_message",
+            {"fields": {"0": "0200", "2": "371449635398431", "3": "000000"}},
+        )
+        assert r.data["is_valid"] is False
+        assert any("SECURITY" in e for e in r.data["errors"])
+
+    @pytest.mark.asyncio
+    async def test_pan_with_separators_rejected(self, client):
+        for pan in ["4532-0151-1283-0366", "4532 0151 1283 0366", "4532.0151.1283.0366"]:
+            r = await client.call_tool(
+                "msg_build_message",
+                {"fields": {"0": "0200", "2": pan, "3": "000000"}},
+            )
+            assert r.data["is_valid"] is False, f"Should reject {pan}"
+            assert any("SECURITY" in e for e in r.data["errors"])
+
+    @pytest.mark.asyncio
+    async def test_all_test_pans_accepted(self, client):
+        test_pans = [
+            "4111111111111111",
+            "4012888888881881",
+            "5500005555555559",
+            "5105105105105100",
+            "378282246310005",
+            "6011111111111117",
+        ]
+        for pan in test_pans:
+            r = await client.call_tool(
+                "msg_build_message",
+                {
+                    "fields": {
+                        "0": "0200",
+                        "2": pan,
+                        "3": "000000",
+                        "4": "000000001000",
+                        "7": "0410120000",
+                        "11": "123456",
+                        "22": "051",
+                        "25": "00",
+                        "41": "TERM0001",
+                        "42": "MERCHANT0000001",
+                    }
+                },
+            )
+            assert r.data["is_valid"] is True, f"Test PAN {pan} should be accepted"
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Workflow 5: Knowledge base lookup — RAG end-to-end
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class TestWorkflowDocSearch:
+    """
+    Verify that the RAG pipeline returns relevant chunks through the MCP layer.
+    """
+
+    @pytest.mark.asyncio
+    async def test_search_returns_strong_results_for_jpos_questions(self, client):
+        questions = [
+            "How do I configure a QMUX in jPOS?",
+            "What is a Q2 deploy descriptor?",
+            "How does GenericPackager parse XML?",
+        ]
+        for q in questions:
+            r = await client.call_tool("docs_search_jpos", {"query": q})
+            assert r.is_error is False
+            assert len(r.data) > 0
+            # With cross-encoder rerank, top result should be strong or good
+            assert r.data[0]["quality"] in ("strong", "good"), f"{q}: {r.data[0]}"
+            # Each result must have the expected fields
+            for chunk in r.data:
+                assert "chunk" in chunk
+                assert "source" in chunk
+                assert "score" in chunk
+                assert "quality" in chunk
+                assert 0.0 <= chunk["score"] <= 1.0
+
+    @pytest.mark.asyncio
+    async def test_search_returns_at_most_5_results(self, client):
+        r = await client.call_tool(
+            "docs_search_jpos", {"query": "How does jPOS work?"}
+        )
+        assert len(r.data) <= 5
+
+    @pytest.mark.asyncio
+    async def test_search_filters_noise(self, client):
+        # Total nonsense should still not return irrelevant garbage
+        r = await client.call_tool(
+            "docs_search_jpos", {"query": "purple monkey dishwasher xylophone"}
+        )
+        # All returned chunks must be above the noise floor
+        for chunk in r.data:
+            if "error" not in chunk:
+                assert chunk["score"] >= 0.25
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Workflow 6: System health and observability
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class TestWorkflowSystemHealth:
+    """The /health tool should report accurate state for monitoring."""
+
+    @pytest.mark.asyncio
+    async def test_health_reports_correct_state(self, client):
+        r = await client.call_tool("health", {})
+        assert r.is_error is False
+        assert r.data["status"] == "healthy"
+        assert r.data["version"] == "0.1.0"
+        assert r.data["tool_count"] == 6
+        # If RAG is initialized, chunk count should be substantial
+        assert r.data["chroma_chunks"] >= 0  # 0 if knowledge base not built
+
+    @pytest.mark.asyncio
+    async def test_all_seven_tools_discoverable(self, client):
+        tools = await client.list_tools()
+        names = {t.name for t in tools}
+        expected = {
+            "iso_lookup_field",
+            "iso_decode_mti",
+            "jpos_generate_packager",
+            "jpos_validate_descriptor",
+            "msg_build_message",
+            "docs_search_jpos",
+            "health",
+        }
+        assert expected.issubset(names), f"Missing tools: {expected - names}"
+
+    @pytest.mark.asyncio
+    async def test_tools_have_descriptions(self, client):
+        """Every tool needs a docstring for AI agents to choose correctly."""
+        tools = await client.list_tools()
+        for tool in tools:
+            assert tool.description, f"Tool {tool.name} has no description"
+            assert len(tool.description) > 30, f"Tool {tool.name} description too short"
+
+    @pytest.mark.asyncio
+    async def test_tools_have_valid_input_schemas(self, client):
+        """Pydantic-generated JSON Schema must be valid for all tools."""
+        tools = await client.list_tools()
+        for tool in tools:
+            schema = tool.inputSchema
+            assert isinstance(schema, dict), f"{tool.name}: schema not a dict"
+            # The health tool takes no params, so properties may be empty/missing
+            if tool.name != "health":
+                assert "properties" in schema, f"{tool.name}: no properties"
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Workflow 7: Error handling consistency across all tools
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class TestWorkflowErrorHandling:
+    """
+    All tools should reject bad input safely. Pydantic schema validation
+    catches obvious type/range errors at the protocol layer before our code
+    runs, raising a ToolError. Bad-but-valid inputs flow into our code and
+    return structured error dicts.
+
+    Either way: the server never crashes.
+    """
+
+    @pytest.mark.asyncio
+    async def test_lookup_field_out_of_range(self, client):
+        # Pydantic le=128 rejects 200 at the schema layer
+        from fastmcp.exceptions import ToolError
+        with pytest.raises(ToolError):
+            await client.call_tool("iso_lookup_field", {"field_number": 200})
+
+    @pytest.mark.asyncio
+    async def test_decode_mti_too_short(self, client):
+        from fastmcp.exceptions import ToolError
+        with pytest.raises(ToolError):
+            await client.call_tool("iso_decode_mti", {"mti": "12"})
+
+    @pytest.mark.asyncio
+    async def test_generate_packager_too_short(self, client):
+        from fastmcp.exceptions import ToolError
+        with pytest.raises(ToolError):
+            await client.call_tool("jpos_generate_packager", {"description": "x"})
+
+    @pytest.mark.asyncio
+    async def test_validate_descriptor_garbage(self, client):
+        # XML parser rejects this gracefully — returns error dict, not exception
+        r = await client.call_tool(
+            "jpos_validate_descriptor", {"xml_content": "this is not xml at all"}
+        )
+        assert r.is_error is False
+        assert r.data["is_valid"] is False
+        assert len(r.data["errors"]) > 0
+
+    @pytest.mark.asyncio
+    async def test_build_message_completely_empty(self, client):
+        # Empty dict is valid input (no MTI), our code returns error dict
+        r = await client.call_tool("msg_build_message", {"fields": {}})
+        assert r.is_error is False
+        assert r.data["is_valid"] is False

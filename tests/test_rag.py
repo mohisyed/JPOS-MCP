@@ -31,7 +31,7 @@ def test_expand_query_skips_long_queries():
 
 def test_expand_query_no_duplicate_expansion():
     """Don't add expansion if those terms are already in the query."""
-    q = "ASCII variable length packager class jPOS field encoding IFA_LLVAR"
+    q = "ASCII variable length packager class jPOS field encoding LLVAR"
     expanded = _expand_query(q)
     # The expansion text should not be added again
     assert expanded.lower().count("ascii variable length") == 1
@@ -51,11 +51,14 @@ async def test_search_jpos_no_collection():
 @pytest.mark.asyncio
 async def test_search_jpos_with_results(mock_chroma_collection):
     """With a populated collection, return scored chunks."""
-    with patch("servers.rag._get_collection", new_callable=AsyncMock, return_value=mock_chroma_collection):
+    # Disable cross-encoder to make the test deterministic and fast
+    with patch("servers.rag._get_collection", new_callable=AsyncMock, return_value=mock_chroma_collection), \
+         patch("servers.rag._get_reranker", return_value=False):
         result = await search_jpos("how to configure QMUX")
     assert len(result) == 2
-    assert result[0]["score"] == 0.85
+    # With keyword-fallback rerank, top result should still be strong (>= 0.55)
     assert result[0]["quality"] == "strong"
+    assert result[0]["score"] >= 0.55
     assert "source" in result[0]
 
 
