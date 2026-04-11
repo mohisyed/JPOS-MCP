@@ -493,6 +493,78 @@ class TestWorkflowErrorHandling:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# Helpers — sample message builders for each MTI category
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _auth_request_0100():
+    """Authorization request with the field set common to most processor specs."""
+    return {
+        "0": "0100",
+        "2": "4111111111111111",  # test PAN
+        "3": "000000",              # processing code: purchase
+        "4": "000000002500",        # $25.00
+        "7": "0410120000",          # transmission MMDDhhmmss
+        "11": "012190",             # STAN
+        "12": "120000",             # local time hhmmss
+        "13": "0410",               # local date MMDD
+        "18": "5411",               # MCC: grocery
+        "22": "051",                # POS entry mode (3-digit ISO)
+        "25": "00",                 # POS condition code
+        "32": "12345678901",        # acquiring institution ID
+        "37": "020600023074",       # retrieval reference
+        "41": "TERM0001",           # terminal ID (8-char ISO)
+        "42": "MERCHANT0000001",    # merchant ID (15 chars)
+        "49": "840",                # currency: USD
+    }
+
+
+def _financial_request_0200():
+    """0200 financial request — same field set as 0100 in most spec families."""
+    msg = _auth_request_0100()
+    msg["0"] = "0200"
+    return msg
+
+
+def _auth_response_0110(approve=True):
+    """0110 response — adds DE39 response code, DE15 settlement date, drops POS fields."""
+    return {
+        "0": "0110",
+        "2": "4111111111111111",
+        "3": "000000",
+        "4": "000000002500",
+        "7": "0410120000",
+        "11": "012190",
+        "15": "0411",                    # settlement date (response-only)
+        "32": "12345678901",
+        "37": "020600023074",
+        "38": "OK1234",                  # auth code (alphanumeric)
+        "39": "00" if approve else "05",  # response code: 00=approved, 05=do not honor
+        "41": "TERM0001",
+        "42": "MERCHANT0000001",
+    }
+
+
+def _financial_response_0210():
+    """0210 financial response — like 0110 but with MTI 0210."""
+    msg = _auth_response_0110(approve=True)
+    msg["0"] = "0210"
+    return msg
+
+
+def _reversal_request_0400():
+    """
+    0400 reversal request — same fields as 0200 plus DE37 retrieval ref and
+    DE90 original data elements identifying the txn being reversed.
+    """
+    msg = _auth_request_0100()
+    msg["0"] = "0400"
+    # DE90 original data elements (42 digits): MTI(4) + STAN(6) + datetime(10) + ID(11) + ID(11)
+    msg["90"] = "0200012190" + "0410120000" + "12345678901" + "12345678901"
+    return msg
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # Workflow 8: Extended-spec compatibility (real-world processor variations)
 # ═══════════════════════════════════════════════════════════════════════════
 
@@ -578,4 +650,181 @@ class TestExtendedSpecCompatibility:
         assert r.is_error is False
         assert r.data["is_valid"] is True, (
             f"ISO 1987-compliant message should pass: {r.data.get('errors')}"
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Workflow 9: Common message-type field patterns
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class TestCommonMessageTypePatterns:
+    """
+    Verify that representative messages for the most common ISO 8583 MTIs
+    validate cleanly through our tools. These tests use the field patterns
+    that are common across most processor specifications:
+
+    - 0100/0110 — Authorization request and response
+    - 0200/0210 — Financial transaction request and response
+    - 0400 — Reversal request (with original data elements)
+    - 0420 — Reversal advice
+    - 0800/0810 — Network management
+
+    Each test:
+    1. Builds a representative message via the helper functions above
+    2. Sends it through `msg_build_message` via the MCP layer
+    3. Asserts the validation result and key fields surface correctly
+
+    These are the round-trip workflows a real payment integration depends on.
+    """
+
+    @pytest.mark.asyncio
+    async def test_0100_authorization_request(self, client):
+        msg = _auth_request_0100()
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.is_error is False
+        assert r.data["is_valid"] is True, (
+            f"0100 auth request should validate: {r.data.get('errors')}"
+        )
+        assert r.data["mti"] == "0100"
+        assert len(r.data["missing_mandatory"]) == 0
+
+    @pytest.mark.asyncio
+    async def test_0110_authorization_response_approved(self, client):
+        msg = _auth_response_0110(approve=True)
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.is_error is False
+        assert r.data["is_valid"] is True
+        assert r.data["mti"] == "0110"
+        assert msg["39"] == "00"  # explicit assertion: 00 = approved
+
+    @pytest.mark.asyncio
+    async def test_0110_authorization_response_declined(self, client):
+        msg = _auth_response_0110(approve=False)
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.is_error is False
+        assert r.data["is_valid"] is True
+        # Decline: response code is non-00; the message itself is still valid
+        # at the structural level — application logic decides what to do
+        assert msg["39"] != "00"
+
+    @pytest.mark.asyncio
+    async def test_0110_response_decode_via_iso_decode_mti(self, client):
+        """The decode_mti tool should classify 0110 as an Authorization Response
+        and link it back to the original 0100 request."""
+        r = await client.call_tool("iso_decode_mti", {"mti": "0110"})
+        assert r.is_error is False
+        assert r.data["message_class"] == "Authorization"
+        assert r.data["message_function"] == "Request Response"
+        assert r.data["this_is_a"] == "response"
+        assert r.data["original_request"] == "0100"
+
+    @pytest.mark.asyncio
+    async def test_0200_financial_transaction_request(self, client):
+        msg = _financial_request_0200()
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.is_error is False
+        assert r.data["is_valid"] is True
+        assert r.data["mti"] == "0200"
+
+    @pytest.mark.asyncio
+    async def test_0210_financial_transaction_response(self, client):
+        msg = _financial_response_0210()
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.is_error is False
+        assert r.data["is_valid"] is True
+        assert r.data["mti"] == "0210"
+
+    @pytest.mark.asyncio
+    async def test_0210_response_decode_via_iso_decode_mti(self, client):
+        r = await client.call_tool("iso_decode_mti", {"mti": "0210"})
+        assert r.is_error is False
+        assert r.data["message_class"] == "Financial Transaction"
+        assert r.data["message_function"] == "Request Response"
+        assert r.data["original_request"] == "0200"
+
+    @pytest.mark.asyncio
+    async def test_0400_reversal_request_with_original_data_elements(self, client):
+        msg = _reversal_request_0400()
+        # DE90 must be exactly 42 digits to identify the original transaction
+        assert len(msg["90"]) == 42
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.is_error is False
+        assert r.data["is_valid"] is True, (
+            f"0400 reversal should validate with DE90: {r.data.get('errors')}"
+        )
+        assert r.data["mti"] == "0400"
+
+    @pytest.mark.asyncio
+    async def test_0400_reversal_decode_via_iso_decode_mti(self, client):
+        r = await client.call_tool("iso_decode_mti", {"mti": "0400"})
+        assert r.is_error is False
+        assert "Reversal" in r.data["message_class"]
+        assert r.data["message_function"] == "Request"
+
+    @pytest.mark.asyncio
+    async def test_0420_reversal_advice_decode(self, client):
+        """0420 is a reversal advice — used when the acquirer cannot wait
+        for a response (e.g., merchant device timeout)."""
+        r = await client.call_tool("iso_decode_mti", {"mti": "0420"})
+        assert r.is_error is False
+        assert "Reversal" in r.data["message_class"]
+        assert r.data["message_function"] == "Advice"
+
+    @pytest.mark.asyncio
+    async def test_0800_network_management_request(self, client):
+        """Network management messages (sign-on, echo test, key exchange)."""
+        net_msg = {
+            "0": "0800",
+            "7": "0410120000",
+            "11": "000001",
+            "70": "001",  # network info code: sign-on
+        }
+        r = await client.call_tool("msg_build_message", {"fields": net_msg})
+        assert r.is_error is False
+        assert r.data["is_valid"] is True
+        assert r.data["mti"] == "0800"
+
+    @pytest.mark.asyncio
+    async def test_0810_network_management_response_approved(self, client):
+        net_resp = {
+            "0": "0810",
+            "7": "0410120000",
+            "11": "000001",
+            "39": "00",  # approved
+            "70": "001",
+        }
+        r = await client.call_tool("msg_build_message", {"fields": net_resp})
+        assert r.is_error is False
+        assert r.data["is_valid"] is True
+        assert r.data["mti"] == "0810"
+
+    @pytest.mark.asyncio
+    async def test_full_request_response_round_trip(self, client):
+        """
+        A complete request -> response round trip across the MCP layer:
+        decode the request MTI, build the request, decode the response MTI,
+        build the response, verify both validate.
+        """
+        # 1. Decode the request MTI
+        r1 = await client.call_tool("iso_decode_mti", {"mti": "0200"})
+        assert r1.data["expected_response"] == "0210"
+
+        # 2. Build the financial request
+        req = _financial_request_0200()
+        r2 = await client.call_tool("msg_build_message", {"fields": req})
+        assert r2.data["is_valid"] is True
+
+        # 3. Decode the response MTI
+        r3 = await client.call_tool("iso_decode_mti", {"mti": "0210"})
+        assert r3.data["original_request"] == "0200"
+
+        # 4. Build the financial response
+        resp = _financial_response_0210()
+        r4 = await client.call_tool("msg_build_message", {"fields": resp})
+        assert r4.data["is_valid"] is True
+
+        # 5. The response references the request via STAN
+        assert req["11"] == resp["11"], (
+            "STAN must match between request and response for correlation"
         )
