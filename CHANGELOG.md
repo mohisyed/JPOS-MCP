@@ -10,10 +10,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This p
 
 ### Added
 - **`server.json`** — MCP Registry manifest for `mcp-publisher publish` (PyPI package, stdio transport, repository metadata)
-- **44 jPOS tutorial pages** ingested into RAG from `jpos.org/docs/tutorial/*` — covers QMUX, channel-adaptor, transaction-manager, qserver, qbeans, space, logon-manager, muxpool, iso-packager (bitmap, field-packagers, generic-packager, ISO components, ISOUtils), isoUtil, dirpoll, CLI, devel-environment, directory-structure
+- **44 jPOS tutorial markdown files committed to `knowledge/sources/jpos-tutorial/`** (336KB) — public docs scraped from `jpos.org/docs/tutorial/*` and converted to markdown. Allows CI to build the RAG knowledge base reproducibly.
+- **CI builds knowledge base from committed markdown sources** — `.github/workflows/test.yml` now runs `uv run python knowledge/ingest.py` before tests, with HuggingFace model cache and ChromaDB index cache (keyed by source file hashes). E2E tests now verify real RAG quality on every push.
 - **`html2text`** added as dev dependency for HTML→markdown conversion
-- **`knowledge/sources/jpos-tutorial/`** — local cache of converted tutorial markdown
 - **`knowledge/ingest.py`** now uses `rglob` to recursively find docs in subdirectories
+- **`.gitignore`** updated to allow `knowledge/sources/jpos-tutorial/**` while keeping all PDFs ignored (the ISO 8583-1:2003 spec is paywalled and must never be committed)
 
 ### Changed
 - **Knowledge base: 546 → 779 chunks** (+233 from jPOS tutorial pages)

@@ -141,7 +141,11 @@ class TestWorkflowReversalDebugging:
         )
         assert r.is_error is False
         assert len(r.data) > 0
-        # Top result should be at least "good" quality
+        # CI builds the knowledge base from committed markdown sources before
+        # tests run, so the search must return a real (non-error) result
+        assert "error" not in r.data[0], (
+            "Knowledge base should be initialized before E2E tests run"
+        )
         assert r.data[0]["quality"] in ("strong", "good")
 
         # Step 5: build a valid 0420 reversal message
@@ -350,6 +354,10 @@ class TestWorkflowDocSearch:
             r = await client.call_tool("docs_search_jpos", {"query": q})
             assert r.is_error is False
             assert len(r.data) > 0
+            assert "error" not in r.data[0], (
+                f"Knowledge base must be initialized for E2E tests. "
+                f"Got: {r.data[0]}"
+            )
             # With cross-encoder rerank, top result should be strong or good
             assert r.data[0]["quality"] in ("strong", "good"), f"{q}: {r.data[0]}"
             # Each result must have the expected fields

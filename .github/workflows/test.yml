@@ -32,6 +32,27 @@ jobs:
       - name: Lint with ruff
         run: uv run ruff check .
 
+      # Cache HuggingFace models (mpnet bi-encoder + cross-encoder reranker)
+      # Saves ~160MB download on every run after the first
+      - name: Cache HuggingFace models
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-models-mpnet-base-v2-and-ms-marco-minilm-l6-v2
+
+      # Cache the built ChromaDB index keyed by source files + ingest script
+      # Invalidates whenever any markdown source or the ingest pipeline changes
+      - name: Cache ChromaDB index
+        id: cache-chroma
+        uses: actions/cache@v4
+        with:
+          path: knowledge/chroma_db
+          key: chroma-db-${{ hashFiles('knowledge/sources/jpos-tutorial/**/*.md', 'docs/*.md', 'knowledge/ingest.py', 'knowledge/chunker.py') }}
+
+      - name: Build knowledge base (if not cached)
+        if: steps.cache-chroma.outputs.cache-hit != 'true'
+        run: uv run python knowledge/ingest.py
+
       - name: Run tests
         run: uv run pytest tests/ -v --tb=short
 

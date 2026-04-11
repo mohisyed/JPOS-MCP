@@ -19,8 +19,12 @@ ENV/
 # ChromaDB storage (regenerated via ingest.py)
 knowledge/chroma_db/
 
-# Raw source docs (not redistributable)
-knowledge/sources/
+# Raw source docs (PDFs are not redistributable, e.g. ISO 8583 spec)
+knowledge/sources/*
+knowledge/sources/*/
+# But keep the public jPOS tutorial markdown we scraped — needed by CI
+!knowledge/sources/jpos-tutorial/
+!knowledge/sources/jpos-tutorial/**
 
 # IDE
 .idea/
