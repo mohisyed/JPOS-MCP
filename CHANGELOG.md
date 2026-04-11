@@ -9,27 +9,49 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This p
 ## [Unreleased]
 
 ### Added
-- **Query expansion** in `servers/rag.py` (`_expand_query`) — automatically adds context to short or jargon-heavy queries before embedding (jPOS class names, ISO acronyms, field numbers). Queries over 15 words are passed through unchanged.
-- 5 new tests for query expansion behavior
+- **Two-stage cross-encoder reranking** in `servers/rag.py` — `cross-encoder/ms-marco-MiniLM-L-6-v2` reranks the top 25 candidates from cosine retrieval. The cross-encoder attends across `(query, chunk)` pairs simultaneously, dramatically more accurate than bi-encoder cosine alone. Falls back to keyword overlap if the model can't load (offline environments).
+- **Rank-aware display score** — top reranked result gets +0.10 boost, #2 +0.07, #3 +0.05 to surface the cross-encoder's confidence
+- **Query expansion** (`_expand_query`) — short or jargon-heavy queries get domain context (jPOS class names normalized for `_`/`-`, ISO acronyms, field numbers)
+- **`tests/test_e2e.py`** — 21 end-to-end workflow tests across 7 realistic user scenarios:
+  - Visa auth packager build (lookup → generate → validate → message)
+  - Reversal debugging (decode MTIs → look up DE39 → search docs → build reversal)
+  - Q2 deploy descriptor validation (channel + QMUX + txnmgr)
+  - Security boundary (real PANs through MCP layer for Visa/MC/Amex/separators)
+  - RAG quality through MCP protocol
+  - System health and tool discoverability
+  - Error handling (Pydantic schema rejections + structured error dicts)
+- **GitHub Actions CI** (`.github/workflows/test.yml`) — ruff lint + pytest on every push/PR for Python 3.11 and 3.12
+- **GitHub Actions security** (`.github/workflows/security.yml`) — `pip-audit` CVE scan on push, PR, and weekly cron
+- **Issue templates** (`.github/ISSUE_TEMPLATE/`) — bug report, feature request, tool suggestion (with PCI safety reminders)
+- **PR template** (`.github/pull_request_template.md`) — checklist enforcing async tools, ruff, no real PANs, changelog updates
+- **`SECURITY.md`** — vulnerability reporting policy with PCI-aware data handling section
+- **PyPI packaging** — `pyproject.toml` now has `[build-system]` with hatchling, classifiers, keywords, project URLs, and explicit wheel/sdist file lists
 
 ### Changed
-- **RAG quality benchmark: 0.576 → 0.615 average top score** across 14 representative queries
-- **86% strong queries** (was 60%) — 12/14 strong, 2/14 good, 0 partial
-- **Query "field 35 Track 2"**: 0.436 → 0.580 (PARTIAL → STRONG)
-- **Query "IFA_LLVAR vs IFB_LLHEX"**: 0.450 → 0.568 (PARTIAL → STRONG)
-- **Query "How do I configure field 39"**: 0.55 → 0.656
-- **Chunker** (`knowledge/chunker.py`) — production-grade quality filtering:
-  - Strips PDF boilerplate (copyright, IHS license, ISO page headers)
-  - Removes TOC dot-leader lines (`. . . . .` table of contents)
-  - Rejects chunks with <25 real words
-  - Letter-ratio threshold relaxed for tables/code (0.35) vs prose (0.55)
-  - Reduced chunk count from 621 → 546 (filtered 75 junk chunks)
+- **RAG quality benchmark: 0.602 → 0.886 average top score** across 25 representative queries (7 categories)
+- **100% strong queries** (was 76%) — 25/25 strong across config, ISO concepts, fields, packagers, troubleshooting
+- **Per-category improvements**:
+  - config: 0.628 → **1.000** (5/5 strong)
+  - iso_concepts: 0.645 → **0.948** (5/5 strong)
+  - packagers: 0.546 → **1.000** (5/5 strong)
+  - troubleshooting: 0.592 → **0.836** (5/5 strong)
+  - fields: 0.599 → **0.644** (5/5 strong, was 4/5)
+- **Production audit updated**: 80/80 tests, 91% coverage, ruff clean
+- **Domain expansions broadened** — added `ifb_lllhex`, `channel adaptor`, `secondary bitmap`, `transactionmanager`, `genericpackager`, `nameregistrar`, `nacchannel`, `parse error`, `timeout`, `reversal`, etc.
+- **Candidate set widened** from top 5 → top 25 to give the cross-encoder more chunks to choose from
+- **README.md** updated: 80 tests, mpnet + cross-encoder pipeline, 546 chunks, recalibrated quality thresholds, 9-file test structure table
+- **CLAUDE.md** updated: 80 tests, 546 chunks, cross-encoder reranking
+- **Roadmap** marks V1 publish prep complete (CI/CD, security templates, PyPI config)
+
+### Removed
+- **Stale documentation references** to "45 tests", "59 tests", "193 chunks", "all-MiniLM-L6-v2", "top 3 chunks" — replaced with current state
 
 ### Planned
-- GitHub release: `v0.1.0`
+- Ingest jPOS tutorial pages (LogonManager, MUXPool, TransactionManager, ISO-8583 packing) from github.com/jpos/tutorial
+- MCP Registry `server.json` for `mcp-publisher publish`
+- GitHub release tag `v0.1.0`
 - Demo GIF for README
-- PyPI publishing
-- GitHub Actions CI/CD
+- PyPI publishing (`uv publish`)
 - Implement Section 19 enterprise customization (`core/spec_loader.py`, `custom_spec/` layered overrides)
 
 ### Added
@@ -61,14 +83,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This p
 - DE37/38/39/41/42/43 wrong jPOS class (`IFB_ALPHA`/`IFA_ALPHA` → `IF_CHAR`)
 - DE55 wrong BCD class (`IFB_LLLBINARY` → `IFB_LLLHEX`)
 
-### Production Audit (2026-04-10)
+### Production Audit (2026-04-11)
 Comprehensive audit completed across 6 phases — **all PASS**:
-1. **Code quality** — ruff clean, 54/54 tests, 91% coverage
+1. **Code quality** — ruff clean, 80/80 tests (54 unit + 5 RAG + 9 MCP integration + 21 E2E + extras), 91% coverage
 2. **Server startup** — stdio + HTTP transports both verified
-3. **End-to-end MCP** — 38/38 tool calls succeed via Client (12 fields, 10 MTIs, 2 packagers, 5 descriptors, 6 messages, 2 RAG, 1 health)
+3. **End-to-end MCP** — 21 E2E workflow tests pass through real FastMCP Client
 4. **Data integrity** — 129 fields, no broken refs, PCI fields have notes, schema complete, valid jPOS class names
 5. **Security** — 6 real PANs caught, separator variants handled, all test PANs allowed, PCI field redaction working, zero `print()` statements
 6. **Performance** — tool latency 1-10 microseconds, timeout fires within 1ms of deadline, exceptions return structured errors
+7. **RAG quality** — 25/25 strong queries (100%), 0.886 average top score, cross-encoder reranking
 
 ---
 

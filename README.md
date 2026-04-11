@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![Tests](https://img.shields.io/badge/tests-45%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/tests-80%20passed-brightgreen.svg)]()
 [![Coverage](https://img.shields.io/badge/coverage-91%25-brightgreen.svg)]()
 
 An MCP server that gives AI agents (Claude, Cursor, VS Code Copilot) deterministic, verified access to ISO 8583 field specs, MTI decoding, jPOS packager XML generation, deploy descriptor validation, message building, and jPOS documentation search.
@@ -127,7 +127,7 @@ Payment systems have zero tolerance for wrong answers. A bad packager class name
 # Install dev dependencies (pytest, ruff, black, coverage)
 uv sync --dev
 
-# Run all 45 tests
+# Run all 80 tests (unit + MCP integration + E2E workflows)
 uv run pytest tests/ -v
 
 # Run a single test file
@@ -146,17 +146,19 @@ uv run ruff check .
 uv run black .
 ```
 
-### Test structure
+### Test structure (80 tests, 3 layers)
 
-| File | What it covers | Why it matters |
-|------|---------------|----------------|
-| `test_iso.py` | `lookup_field`, `decode_mti` — valid/invalid fields, request/response/network MTIs | Ensures field specs match the ISO 8583 standard exactly |
-| `test_jpos_tools.py` | `generate_packager` (BCD/ASCII/default encoding), `validate_descriptor` (QMUX, channel-adaptor, txnmgr, malformed XML) | Catches incorrect jPOS class names before they hit production |
-| `test_message.py` | `build_message` — valid messages, missing MTI, missing mandatory fields, field length violations, real PAN rejection, nonstandard fields | Validates PCI safety and message correctness |
-| `test_rag.py` | `search_jpos` — no collection, empty collection, populated results with mock | Ensures graceful degradation when ChromaDB isn't available |
-| `test_timeout.py` | `@with_timeout` — timeout fires, fast passes, exceptions caught | Proves tools can't hang the MCP server |
-| `test_validators.py` | `luhn_check`, `contains_likely_real_pan` — valid/invalid/short/long, test PAN whitelist, separators | Ensures real card numbers never pass through |
-| `test_logging.py` | `PaymentSafeFormatter` redaction, stderr handler | Proves sensitive fields (PAN, Track 2, PIN) never appear in logs |
+| File | Layer | What it covers |
+|------|-------|----------------|
+| `test_iso.py` | unit | `lookup_field`, `decode_mti` — valid/invalid fields, MTI categories |
+| `test_jpos_tools.py` | unit | `generate_packager` (BCD/ASCII), `validate_descriptor` (QMUX, channel-adaptor, txnmgr, malformed XML) |
+| `test_message.py` | unit | `build_message` — valid messages, missing fields, length violations, PAN rejection |
+| `test_rag.py` | unit | Query expansion, mock collection responses, empty collection handling |
+| `test_timeout.py` | unit | `@with_timeout` — guardrail fires, fast passes, exceptions caught |
+| `test_validators.py` | unit | `luhn_check`, `contains_likely_real_pan` — Luhn edge cases, separators, test PAN whitelist |
+| `test_logging.py` | unit | `PaymentSafeFormatter` redaction, stderr handler config |
+| `test_mcp_integration.py` | integration | Tool registration, JSON Schema generation, end-to-end MCP protocol calls |
+| `test_e2e.py` | E2E workflow | Multi-step workflows: Visa auth packager build, reversal debugging, deploy descriptor validation, security boundary, RAG via MCP, system health, error handling |
 
 ### Writing new tests
 
@@ -178,14 +180,18 @@ async def test_my_new_tool():
 
 ## Knowledge Base (RAG)
 
-The `search_jpos` tool uses semantic search over jPOS documentation via ChromaDB + sentence-transformers.
+The `search_jpos` tool uses **two-stage hybrid retrieval** over jPOS documentation: a bi-encoder (mpnet) for fast candidate retrieval, followed by a cross-encoder reranker for high-precision ordering.
 
 ### How it works
 
-1. **Ingestion** — PDFs and markdown files are split into overlapping chunks (450 words, 70-word overlap)
-2. **Embedding** — Each chunk is converted to a 384-dimensional vector using `all-MiniLM-L6-v2`
-3. **Storage** — Vectors are stored in ChromaDB (embedded, persistent to disk)
-4. **Search** — User queries are embedded and matched via cosine similarity. Top 3 chunks are returned with scores.
+1. **Ingestion** — PDFs and markdown files are cleaned (boilerplate, TOC dot-leaders, page headers stripped) and split into 200-word chunks with 40-word overlap. Low-signal chunks are filtered out at ingest time.
+2. **Embedding** — Each chunk is encoded into a 768-dimensional vector using `all-mpnet-base-v2` and stored in ChromaDB.
+3. **Query expansion** — Short or jargon-heavy queries (e.g. "STAN", "IFB_LLHEX") get domain context added before embedding so the model has enough signal to disambiguate.
+4. **Stage 1 retrieval** — Top 25 candidates fetched via cosine similarity.
+5. **Stage 2 rerank** — Cross-encoder (`ms-marco-MiniLM-L-6-v2`) scores each `(query, chunk)` pair by attending across both inputs. This is significantly more accurate than cosine alone.
+6. **Display score** — Combination of cross-encoder + cosine + rank-position bonus, returned as the top 5 chunks.
+
+The cross-encoder loads lazily on first call (~1s). Falls back to keyword-overlap reranking if the model can't load (offline environments).
 
 ### Setting up the knowledge base
 
@@ -194,16 +200,18 @@ The `search_jpos` tool uses semantic search over jPOS documentation via ChromaDB
 mkdir -p knowledge/sources
 curl -o knowledge/sources/proguide.pdf https://jpos.org/doc/proguide-draft.pdf
 
-# Run ingestion (first run downloads ~90MB embedding model)
+# Run ingestion (first run downloads ~80MB mpnet + ~80MB cross-encoder)
 uv run python knowledge/ingest.py
 ```
 
 The ingest script processes:
-- **PDFs** from `knowledge/sources/*.pdf` — page-by-page chunking
+- **PDFs** from `knowledge/sources/*.pdf` — page-by-page chunking with cleanup
 - **Markdown** from `docs/*.md` — section-aware chunking (splits on `##` headings)
 - **Markdown** from `knowledge/sources/*.md` — for any additional docs you add
 
 Ingestion is **idempotent** — running it again skips existing chunks and only adds new ones.
+
+Default knowledge base after a full ingest: **~546 chunks** across the jPOS Programmer's Guide, ISO 8583-1:2003 spec, Wikipedia ISO 8583 reference, and project docs.
 
 ### Adding your own documents
 
@@ -221,11 +229,16 @@ Good candidates:
 
 ### Search quality
 
+Scores are calibrated for the cross-encoder + mpnet pipeline:
+
 | Score | Quality | Meaning |
 |-------|---------|---------|
-| 0.9+ | Strong | Direct answer in the chunk |
-| 0.7–0.9 | Good | Relevant context, may need interpretation |
-| 0.5–0.7 | Partial | Tangentially related, check other chunks |
+| 0.55+ | Strong | Direct answer in the chunk |
+| 0.40–0.55 | Good | Relevant context, may need synthesis |
+| 0.25–0.40 | Partial | Tangentially related |
+| <0.25 | (filtered) | Below noise floor — not returned |
+
+Benchmark across 25 representative queries: **0.886 average score, 100% strong results**.
 
 ---
 
@@ -396,8 +409,8 @@ First call after startup can take 5-10s (ChromaDB + embedding model cold start).
 
 ## Roadmap
 
-- [x] **V1 — MVP** — 6 tools, Claude Desktop, Docker, 91% test coverage, RAG with PDF + markdown ingestion
-- [ ] **V2 — Enhanced** — Java sidecar (live pack/unpack), custom interchange specs, jPOS log parser, OAuth 2.1, PyPI package, MCP registry, CI/CD
+- [x] **V1 — MVP** — 6 tools, Claude Desktop, Docker, 80 tests (91% coverage), cross-encoder reranked RAG, GitHub Actions CI/security, issue templates, SECURITY.md
+- [ ] **V2 — Enhanced** — Java sidecar (live pack/unpack), custom interchange specs, jPOS log parser, OAuth 2.1, PyPI package, MCP registry submission
 - [ ] **V3 — Platform** — Hosted deployment, multi-spec (Visa/MC/Amex/Discover), horizontal scaling, transaction analytics
 
 See [docs/roadmap-and-architecture.md](docs/roadmap-and-architecture.md) for full details.

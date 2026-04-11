@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 jPOS MCP Server — a Model Context Protocol server that provides deterministic ISO 8583 and jPOS framework lookups to AI agents. Tools replace AI inference with verified data from JSON files and a ChromaDB-backed RAG pipeline over jPOS documentation.
 
-**Status:** V1 MVP complete. 6 tools implemented, 45 tests (91% coverage), Docker-ready, RAG pipeline with 193 chunks ingested.
+**Status:** V1 MVP complete. 6 tools implemented, 80 tests (91% coverage), Docker-ready, RAG pipeline with 546 chunks indexed and cross-encoder reranking.
 
 ## Build & Run Commands
 
