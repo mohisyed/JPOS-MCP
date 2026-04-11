@@ -490,3 +490,92 @@ class TestWorkflowErrorHandling:
         r = await client.call_tool("msg_build_message", {"fields": {}})
         assert r.is_error is False
         assert r.data["is_valid"] is False
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Workflow 8: Extended-spec compatibility (real-world processor variations)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+class TestExtendedSpecCompatibility:
+    """
+    Verify our ISO 8583-1:1987 base spec correctly identifies divergences
+    from real-world processor variants.
+
+    The 1987 ISO standard caps several fields at lengths that modern acquirers
+    routinely exceed — DE22 (POS Entry Mode) is 3 digits in 1987 but many
+    processors extend to 4, and DE41 (Card Acceptor Terminal ID) is 8 chars
+    in 1987 but most modern acquirers use 15-16. Our tools should flag these
+    as length violations so a developer knows they need a custom_spec/
+    override (planned for V2, see jpos-mcp-guide.md Section 19).
+    """
+
+    @pytest.mark.asyncio
+    async def test_extended_lengths_are_flagged(self, client):
+        """
+        A message using extended field lengths should fail validation against
+        the base ISO 1987 spec, with errors pointing to the exact fields that
+        need processor-specific overrides.
+        """
+        extended_msg = {
+            "0": "0100",
+            "2": "4111111111111111",
+            "3": "000000",
+            "4": "000000001000",
+            "7": "0410120000",
+            "11": "123456",
+            "12": "120000",
+            "13": "0410",
+            "18": "5411",
+            "22": "1234",  # 4 digits — extended spec; ISO 1987 limit is 3
+            "25": "00",
+            "32": "12345678901",
+            "37": "020600023074",
+            "41": "TERMINAL0000001",  # 15 chars — extended; ISO 1987 limit is 8
+            "42": "MERCHANT0000001",
+            "49": "840",
+        }
+        r = await client.call_tool("msg_build_message", {"fields": extended_msg})
+        assert r.is_error is False
+        assert r.data["is_valid"] is False, (
+            "Extended field lengths should fail base ISO 1987 validation"
+        )
+        # Error must mention DE22 length and DE41 length explicitly
+        errors = r.data["errors"]
+        assert any("22" in e and "length" in e.lower() for e in errors), (
+            f"Expected DE22 length error, got: {errors}"
+        )
+        assert any("41" in e and "length" in e.lower() for e in errors), (
+            f"Expected DE41 length error, got: {errors}"
+        )
+
+    @pytest.mark.asyncio
+    async def test_iso_compliant_lengths_pass(self, client):
+        """
+        The same auth message with ISO 1987-compliant lengths should validate
+        cleanly. This proves the issue is processor extensions, not the
+        base spec implementation.
+        """
+        compliant_msg = {
+            "0": "0100",
+            "2": "4111111111111111",
+            "3": "000000",
+            "4": "000000001000",
+            "7": "0410120000",
+            "11": "123456",
+            "12": "120000",
+            "13": "0410",
+            "18": "5411",
+            "22": "051",  # 3 digits — ISO 1987 limit
+            "25": "00",
+            "32": "12345678901",
+            "37": "020600023074",
+            "41": "TERM0001",  # 8 chars — ISO 1987 limit
+            "42": "MERCHANT0000001",
+            "49": "840",
+        }
+        r = await client.call_tool("msg_build_message", {"fields": compliant_msg})
+        assert r.is_error is False
+        assert r.data["is_valid"] is True, (
+            f"ISO 1987-compliant message should pass: {r.data.get('errors')}"
+        )
