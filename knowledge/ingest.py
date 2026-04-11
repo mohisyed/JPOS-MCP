@@ -107,16 +107,16 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     total = 0
 
-    # Ingest PDFs from knowledge/sources/
-    for pdf in sorted(SOURCES_PATH.glob("*.pdf")):
+    # Ingest PDFs from knowledge/sources/ (recursive)
+    for pdf in sorted(SOURCES_PATH.rglob("*.pdf")):
         total += ingest_pdf(pdf, pdf.stem)
 
-    # Ingest markdown docs from docs/
-    for md in sorted(DOCS_PATH.glob("*.md")):
+    # Ingest markdown docs from docs/ (recursive)
+    for md in sorted(DOCS_PATH.rglob("*.md")):
         total += ingest_markdown(md, md.stem)
 
-    # Ingest any markdown in knowledge/sources/ too
-    for md in sorted(SOURCES_PATH.glob("*.md")):
+    # Ingest any markdown in knowledge/sources/ too (recursive — for tutorials)
+    for md in sorted(SOURCES_PATH.rglob("*.md")):
         total += ingest_markdown(md, md.stem)
 
     print(f"Done. New chunks: {total}. Total in DB: {col.count()}")

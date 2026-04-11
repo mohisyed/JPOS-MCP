@@ -9,6 +9,17 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This p
 ## [Unreleased]
 
 ### Added
+- **`server.json`** — MCP Registry manifest for `mcp-publisher publish` (PyPI package, stdio transport, repository metadata)
+- **44 jPOS tutorial pages** ingested into RAG from `jpos.org/docs/tutorial/*` — covers QMUX, channel-adaptor, transaction-manager, qserver, qbeans, space, logon-manager, muxpool, iso-packager (bitmap, field-packagers, generic-packager, ISO components, ISOUtils), isoUtil, dirpoll, CLI, devel-environment, directory-structure
+- **`html2text`** added as dev dependency for HTML→markdown conversion
+- **`knowledge/sources/jpos-tutorial/`** — local cache of converted tutorial markdown
+- **`knowledge/ingest.py`** now uses `rglob` to recursively find docs in subdirectories
+
+### Changed
+- **Knowledge base: 546 → 779 chunks** (+233 from jPOS tutorial pages)
+- **RAG benchmark: 0.886 → 0.903 average** across an expanded 28-query test set
+- **100% strong queries (28/28)** — including LogonManager, MUXPool, and Space concepts that were previously not in the knowledge base
+
 - **Two-stage cross-encoder reranking** in `servers/rag.py` — `cross-encoder/ms-marco-MiniLM-L-6-v2` reranks the top 25 candidates from cosine retrieval. The cross-encoder attends across `(query, chunk)` pairs simultaneously, dramatically more accurate than bi-encoder cosine alone. Falls back to keyword overlap if the model can't load (offline environments).
 - **Rank-aware display score** — top reranked result gets +0.10 boost, #2 +0.07, #3 +0.05 to surface the cross-encoder's confidence
 - **Query expansion** (`_expand_query`) — short or jargon-heavy queries get domain context (jPOS class names normalized for `_`/`-`, ISO acronyms, field numbers)
