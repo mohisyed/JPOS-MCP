@@ -1,5 +1,7 @@
 # jPOS MCP Server
 
+mcp-name: io.github.mohisyed/jpos-mcp-server
+
 **The first open-source MCP server for jPOS and ISO 8583.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
