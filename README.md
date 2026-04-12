@@ -4,8 +4,12 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![Tests](https://img.shields.io/badge/tests-80%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/tests-114%20passed-brightgreen.svg)]()
 [![Coverage](https://img.shields.io/badge/coverage-91%25-brightgreen.svg)]()
+
+![Demo](docs/demo.gif)
+
+*Claude validating a real ISO 8583 financial transaction request using deterministic tools. No guessing — every answer comes from verified data.*
 
 An MCP server that gives AI agents (Claude, Cursor, VS Code Copilot) deterministic, verified access to ISO 8583 field specs, MTI decoding, jPOS packager XML generation, deploy descriptor validation, message building, and jPOS documentation search.
 
