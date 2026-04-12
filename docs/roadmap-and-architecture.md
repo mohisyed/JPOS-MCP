@@ -191,7 +191,7 @@ Tool call arrives (JSON-RPC)
 - [x] `/health` returns healthy with chunk count 546
 - [x] Claude Desktop config documented for macOS and Windows
 - [x] End-to-end: 21 E2E workflow tests covering real jPOS scenarios
-- [x] **80/80 tests passing, 91% coverage, RAG benchmark 0.886 avg / 100% strong**
+- [x] **114/114 tests passing, 91% coverage, RAG benchmark 0.903 avg / 100% strong**
 
 ---
 

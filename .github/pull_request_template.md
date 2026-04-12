@@ -15,7 +15,7 @@ What problem does it solve or feature does it add?
 
 ## Checklist
 - [ ] `uv run ruff check .` passes with zero errors
-- [ ] `uv run pytest tests/ -v` passes (currently 80 tests)
+- [ ] `uv run pytest tests/ -v` passes (currently 114 tests)
 - [ ] Coverage stays above 80%
 - [ ] All new tools are `async def` with `@with_timeout()`
 - [ ] All logging uses `logging.getLogger(__name__)` (no `print()`)

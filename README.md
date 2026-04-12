@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![Tests](https://img.shields.io/badge/tests-114%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/tests-114%20passing-brightgreen.svg)]()
 [![Coverage](https://img.shields.io/badge/coverage-91%25-brightgreen.svg)]()
 
 ![Demo](docs/demo.gif)
@@ -131,7 +131,7 @@ Payment systems have zero tolerance for wrong answers. A bad packager class name
 # Install dev dependencies (pytest, ruff, black, coverage)
 uv sync --dev
 
-# Run all 80 tests (unit + MCP integration + E2E workflows)
+# Run all 114 tests (unit + MCP integration + E2E workflows)
 uv run pytest tests/ -v
 
 # Run a single test file
@@ -150,7 +150,7 @@ uv run ruff check .
 uv run black .
 ```
 
-### Test structure (80 tests, 3 layers)
+### Test structure (114 tests, 3 layers)
 
 | File | Layer | What it covers |
 |------|-------|----------------|
@@ -215,7 +215,7 @@ The ingest script processes:
 
 Ingestion is **idempotent** — running it again skips existing chunks and only adds new ones.
 
-Default knowledge base after a full ingest: **~546 chunks** across the jPOS Programmer's Guide, ISO 8583-1:2003 spec, Wikipedia ISO 8583 reference, and project docs.
+Default knowledge base after a full ingest: **~786 chunks** across the jPOS Programmer's Guide, ISO 8583-1:2003 spec, Wikipedia reference, jPOS tutorial pages, and project docs.
 
 ### Adding your own documents
 
@@ -413,7 +413,7 @@ First call after startup can take 5-10s (ChromaDB + embedding model cold start).
 
 ## Roadmap
 
-- [x] **V1 — MVP** — 6 tools, Claude Desktop, Docker, 80 tests (91% coverage), cross-encoder reranked RAG, GitHub Actions CI/security, issue templates, SECURITY.md
+- [x] **V1 — MVP** — 6 tools, Claude Desktop, Docker, 114 tests (91% coverage), cross-encoder reranked RAG, GitHub Actions CI/security, issue templates, SECURITY.md
 - [ ] **V2 — Enhanced** — Java sidecar (live pack/unpack), custom interchange specs, jPOS log parser, OAuth 2.1, PyPI package, MCP registry submission
 - [ ] **V3 — Platform** — Hosted deployment, multi-spec (Visa/MC/Amex/Discover), horizontal scaling, transaction analytics
 

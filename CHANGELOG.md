@@ -97,7 +97,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This p
 
 ### Production Audit (2026-04-11)
 Comprehensive audit completed across 6 phases — **all PASS**:
-1. **Code quality** — ruff clean, 80/80 tests (54 unit + 5 RAG + 9 MCP integration + 21 E2E + extras), 91% coverage
+1. **Code quality** — ruff clean, 114/114 tests (unit + MCP integration + E2E workflows + message-type patterns + container field coverage), 91% coverage
 2. **Server startup** — stdio + HTTP transports both verified
 3. **End-to-end MCP** — 21 E2E workflow tests pass through real FastMCP Client
 4. **Data integrity** — 129 fields, no broken refs, PCI fields have notes, schema complete, valid jPOS class names
