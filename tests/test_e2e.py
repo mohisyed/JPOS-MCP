@@ -400,7 +400,7 @@ class TestWorkflowSystemHealth:
         r = await client.call_tool("health", {})
         assert r.is_error is False
         assert r.data["status"] == "healthy"
-        assert r.data["version"] == "0.1.0"
+        assert r.data["version"] == "0.1.1"
         assert r.data["tool_count"] == 6
         # If RAG is initialized, chunk count should be substantial
         assert r.data["chroma_chunks"] >= 0  # 0 if knowledge base not built

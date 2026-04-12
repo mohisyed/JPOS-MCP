@@ -100,7 +100,7 @@ async def test_call_health_via_mcp(client):
     """Health endpoint returns version and tool count."""
     result = await client.call_tool("health", {})
     assert result.is_error is False
-    assert result.data["version"] == "0.1.0"
+    assert result.data["version"] == "0.1.1"
     assert result.data["status"] == "healthy"
 
 
