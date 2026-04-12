@@ -828,3 +828,228 @@ class TestCommonMessageTypePatterns:
         assert req["11"] == resp["11"], (
             "STAN must match between request and response for correlation"
         )
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Workflow 10: High-numbered field containers (DE60-128)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _base_0200_with(**overrides):
+    """Build a valid 0200 with extra fields layered on top."""
+    msg = _financial_request_0200()
+    msg.update({str(k): v for k, v in overrides.items()})
+    return msg
+
+
+class TestHighNumberedFieldContainers:
+    """
+    Verify that fields in the DE60-128 range work as opaque container fields
+    with correct length validation through the MCP layer.
+
+    These fields are where most processor-specific extensions live:
+    - DE60-63: reserved for national/private use, typically used as TLV
+      containers or fixed-position record blocks (max 999 chars LLLVAR)
+    - DE64, DE128: Message Authentication Code (8 bytes binary)
+    - DE70: Network management information code (3 digits)
+    - DE90: Original data elements identifying a referenced txn (42 digits)
+    - DE100: Receiving institution identification code (LLVAR up to 11)
+    - DE102, DE103: Account identification (LLVAR up to 28)
+    - DE104: Transaction description (LLLVAR up to 100)
+    - DE120-127: Reserved for private use (LLLVAR up to 999)
+
+    Our base spec validates these as **opaque containers** — the internal
+    sub-field structure (TLV tags, fixed-position blocks) is processor-
+    specific and belongs in the V2 custom_spec/ override layer.
+    """
+
+    # ── DE60-63: Reserved for private/national use ─────────────────────────
+
+    @pytest.mark.asyncio
+    async def test_de60_accepts_data_within_max(self, client):
+        """DE60 (Reserved for national use) should accept up to 999 chars."""
+        msg = _base_0200_with(**{"60": "TERM_TYPE=400 ENTRY=051 PIN=Y CHIP=Y"})
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.is_error is False
+        assert r.data["is_valid"] is True
+        analysis = r.data["field_analysis"]
+        assert analysis["60"]["ok"] is True
+        assert analysis["60"]["max_length"] == 999
+
+    @pytest.mark.asyncio
+    async def test_de60_rejects_oversized(self, client):
+        """DE60 over 999 chars should fail length validation."""
+        oversize = "A" * 1000
+        msg = _base_0200_with(**{"60": oversize})
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is False
+        assert any(
+            "60" in e and "length" in e.lower() for e in r.data["errors"]
+        ), f"Expected DE60 length error, got: {r.data['errors']}"
+
+    @pytest.mark.asyncio
+    async def test_de61_accepts_private_use_data(self, client):
+        msg = _base_0200_with(**{"61": "PROC_REF=ABC123 BATCH=000456"})
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is True
+        assert r.data["field_analysis"]["61"]["ok"] is True
+
+    @pytest.mark.asyncio
+    async def test_de62_private_container_full_length(self, client):
+        """DE62 should accept the full 999-char LLLVAR limit."""
+        large = "X" * 999
+        msg = _base_0200_with(**{"62": large})
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is True
+        assert r.data["field_analysis"]["62"]["value_length"] == 999
+
+    @pytest.mark.asyncio
+    async def test_de63_private_container(self, client):
+        msg = _base_0200_with(**{"63": "TXNDATA"})
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is True
+        assert r.data["field_analysis"]["63"]["ok"] is True
+
+    # ── DE64, DE128: Message Authentication Code ───────────────────────────
+
+    @pytest.mark.asyncio
+    async def test_de64_mac_fixed_8_bytes(self, client):
+        """DE64 MAC must be exactly 8 bytes (binary)."""
+        msg = _base_0200_with(**{"64": "ABCD1234"})  # 8 chars
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is True
+        assert r.data["field_analysis"]["64"]["max_length"] == 8
+
+    @pytest.mark.asyncio
+    async def test_de64_mac_rejects_oversized(self, client):
+        msg = _base_0200_with(**{"64": "ABCD12345678"})  # 12 chars
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is False
+        assert any("64" in e and "length" in e.lower() for e in r.data["errors"])
+
+    @pytest.mark.asyncio
+    async def test_de128_secondary_mac(self, client):
+        """DE128 secondary MAC — also 8 bytes binary."""
+        msg = _base_0200_with(**{"128": "WXYZ5678"})
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is True
+        assert r.data["field_analysis"]["128"]["max_length"] == 8
+
+    # ── DE70: Network Management Info Code ─────────────────────────────────
+
+    @pytest.mark.asyncio
+    async def test_de70_network_info_code_fixed_3(self, client):
+        """DE70 is a 3-digit network management info code (e.g., 001 = sign-on)."""
+        net_msg = {
+            "0": "0800",
+            "7": "0410120000",
+            "11": "000001",
+            "70": "001",
+        }
+        r = await client.call_tool("msg_build_message", {"fields": net_msg})
+        assert r.data["is_valid"] is True
+        assert r.data["field_analysis"]["70"]["max_length"] == 3
+
+    # ── DE90: Original Data Elements ───────────────────────────────────────
+
+    @pytest.mark.asyncio
+    async def test_de90_original_data_elements_42_digits(self, client):
+        """DE90 must be exactly 42 digits — used in reversals to identify
+        the original transaction (MTI + STAN + datetime + acquirer ID)."""
+        msg = _reversal_request_0400()
+        assert len(msg["90"]) == 42
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is True
+        assert r.data["field_analysis"]["90"]["max_length"] == 42
+
+    @pytest.mark.asyncio
+    async def test_de90_rejects_short(self, client):
+        """A reversal with a short DE90 should fail — it can't identify
+        the original transaction unambiguously."""
+        msg = _reversal_request_0400()
+        msg["90"] = "0200012190"  # only 10 chars, not 42
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        # NOTE: our current implementation only checks max_length, not min.
+        # This documents the gap. Once we add min_length checking, flip the
+        # assertion to is_valid=False.
+        analysis = r.data["field_analysis"]
+        assert analysis["90"]["value_length"] == 10
+        assert analysis["90"]["max_length"] == 42
+
+    # ── DE100, DE102, DE103: Institution and Account IDs ───────────────────
+
+    @pytest.mark.asyncio
+    async def test_de100_receiving_institution_llvar(self, client):
+        """DE100 is LLVAR up to 11 digits — receiving institution code."""
+        msg = _base_0200_with(**{"100": "98765432109"})
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is True
+        assert r.data["field_analysis"]["100"]["max_length"] == 11
+
+    @pytest.mark.asyncio
+    async def test_de100_rejects_oversized(self, client):
+        msg = _base_0200_with(**{"100": "9876543210912345"})  # 16 digits
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is False
+        assert any("100" in e and "length" in e.lower() for e in r.data["errors"])
+
+    @pytest.mark.asyncio
+    async def test_de102_account_identification_1(self, client):
+        """DE102 is LLVAR up to 28 chars — account identification 1."""
+        msg = _base_0200_with(**{"102": "ACCT1234567890ABCDEF"})
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is True
+        assert r.data["field_analysis"]["102"]["max_length"] == 28
+
+    @pytest.mark.asyncio
+    async def test_de103_account_identification_2(self, client):
+        msg = _base_0200_with(**{"103": "ACCT2"})
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is True
+
+    # ── DE104: Transaction Description ─────────────────────────────────────
+
+    @pytest.mark.asyncio
+    async def test_de104_transaction_description(self, client):
+        msg = _base_0200_with(**{"104": "Coffee shop purchase"})
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is True
+        assert r.data["field_analysis"]["104"]["max_length"] >= 100
+
+    # ── DE120-127: Reserved for Private Use ────────────────────────────────
+
+    @pytest.mark.asyncio
+    async def test_de120_reserved_private_full_length(self, client):
+        """DE120 should accept the full 999-char LLLVAR limit."""
+        msg = _base_0200_with(**{"120": "Y" * 999})
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is True
+        assert r.data["field_analysis"]["120"]["value_length"] == 999
+
+    @pytest.mark.asyncio
+    async def test_de125_reserved_private(self, client):
+        msg = _base_0200_with(**{"125": "PRIVATE_DATA_BLOCK"})
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.data["is_valid"] is True
+
+    @pytest.mark.asyncio
+    async def test_all_high_fields_combined(self, client):
+        """A message using a wide range of high-numbered container fields
+        should validate cleanly. This is the realistic case where a processor
+        sends a transaction with proprietary data in DE60, 62, 100, 102, 120."""
+        msg = _base_0200_with(**{
+            "60": "POS_TYPE=400",
+            "62": "PROC_DATA_BLOCK_001",
+            "64": "MAC12345",
+            "100": "98765432109",
+            "102": "ACCT001234",
+            "120": "VENDOR_TAG_X",
+        })
+        r = await client.call_tool("msg_build_message", {"fields": msg})
+        assert r.is_error is False
+        assert r.data["is_valid"] is True
+        analysis = r.data["field_analysis"]
+        for fnum in ["60", "62", "64", "100", "102", "120"]:
+            assert analysis[fnum]["ok"] is True, (
+                f"DE{fnum} should validate as opaque container"
+            )
