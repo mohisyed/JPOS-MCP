@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jpos-mcp-server"
-version = "0.1.0"
+version = "0.1.1"
 description = "The first open-source MCP server for jPOS and ISO 8583. Give AI agents deterministic access to payment protocol expertise."
 readme = "README.md"
 requires-python = ">=3.11"

@@ -11,7 +11,7 @@ from servers.rag import rag_server
 
 logger = logging.getLogger(__name__)
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 mcp = FastMCP(name="jPOS Expert", version=VERSION)
 mcp.mount(iso_server, namespace="iso")
